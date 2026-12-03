@@ -55,6 +55,12 @@ namespace editor
      */
     void add_editor(app::application& application);
 
+    /**
+     * @brief @ref add_editor, with the command line @p argv the application runs with, whose @c --project option
+     *        names the project the editor opened, which its Build window builds.
+     */
+    void add_editor(app::application& application, int argc, char* argv[]);
+
 #ifdef ALPHAENGINE_HAS_IMGUI
     /**
      * @brief A new debug overlay, not yet brought up, as a tool the engine

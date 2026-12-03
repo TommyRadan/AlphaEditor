@@ -74,6 +74,7 @@ namespace editor
         ImGui::MenuItem("Console", nullptr, &m_show.console);
         ImGui::MenuItem("Assets", nullptr, &m_show.assets);
         ImGui::MenuItem("UI Designer", nullptr, &m_show.ui_designer);
+        ImGui::MenuItem("Build", nullptr, &m_show.build);
         ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
         ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);
         ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);

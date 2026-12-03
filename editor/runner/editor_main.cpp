@@ -16,7 +16,7 @@
 int main(int argc, char* argv[])
 {
     app::application application{argc, argv};
-    editor::add_editor(application);
+    editor::add_editor(application, argc, argv);
     app::register_modules(application);
     return application.run();
 }

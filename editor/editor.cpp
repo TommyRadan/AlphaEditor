@@ -10,9 +10,16 @@
 
 #include <editor/editor.hpp>
 
+#include <filesystem>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 
 #include <app/application.hpp>
+#include <app/project.hpp>
+#include <core/os/os.hpp>
+#include <editor/process.hpp>
 
 #ifdef ALPHAENGINE_HAS_IMGUI
 
@@ -130,6 +137,10 @@ namespace editor
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_ASSET_REHEARSAL").has_value())
             {
                 m_asset_rehearsal_frame = 0;
+            }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_BUILD_REHEARSAL").has_value())
+            {
+                m_build_rehearsal_frame = 0;
             }
             m_show.assets = true;
             LOG_INF("editor: standalone editor initialised, in edit mode");
@@ -296,6 +307,7 @@ namespace editor
             handle_edit_shortcuts();
             rehearse_play();
             rehearse_assets();
+            rehearse_build();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -324,6 +336,7 @@ namespace editor
         draw_helpers_window();
         draw_asset_browser_window();
         draw_ui_designer_window();
+        draw_build_window();
         draw_gizmo(dockspace_id);
         if (m_mode == editor_mode::standalone)
         {
@@ -357,6 +370,27 @@ namespace editor
 
 namespace editor
 {
+    namespace
+    {
+        // The --project option of the command line add_editor saw, if any.
+        std::optional<std::string> g_project_option;
+    } // namespace
+
+    std::filesystem::path launch_project()
+    {
+        if (g_project_option.has_value())
+        {
+            return core::os::utf8_path(*g_project_option);
+        }
+        if (const std::optional<std::string> variable = core::os::environment_variable("ALPHAENGINE_PROJECT"))
+        {
+            return core::os::utf8_path(*variable);
+        }
+        const std::filesystem::path beside = executable_directory() / app::k_project_file_name;
+        std::error_code ignored;
+        return std::filesystem::is_regular_file(beside, ignored) ? beside : std::filesystem::path{};
+    }
+
     void add_overlay(app::application& application)
     {
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -375,5 +409,11 @@ namespace editor
             []() -> std::unique_ptr<runtime::tool>
             { throw std::runtime_error{"the editor is part of the tools builds (Debug and Development) only"}; });
 #endif
+    }
+
+    void add_editor(app::application& application, int argc, char* argv[])
+    {
+        g_project_option = app::split_project_option(argc, argv).project;
+        add_editor(application);
     }
 } // namespace editor

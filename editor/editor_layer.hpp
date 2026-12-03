@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +35,7 @@
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
 #include <editor/asset_catalog.hpp>
+#include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
 #include <editor/play_session.hpp>
@@ -289,6 +291,33 @@ namespace editor
         std::string message;
     };
 
+    /** @brief The Build window: what it builds and how, as typed, and the build in progress with its log. */
+    struct build_window_state
+    {
+        // Filled from the project the editor opened on first show.
+        bool initialised{false};
+        std::array<char, 1024> project{};
+        std::array<char, 1024> output{};
+        std::array<char, 1024> cmake_project{};
+        // Extra CMake configure arguments, separated by spaces.
+        std::array<char, 1024> cmake_arguments{};
+        // An index into the window's list of configurations.
+        int configuration{2};
+        bool archive{false};
+        bool zip{true};
+        std::unique_ptr<build_runner> runner;
+        std::vector<std::string> log;
+        // Why the last build could not start, or how it ended.
+        std::string status;
+    };
+
+    /**
+     * @brief The project the editor was opened on, as the application finds it: the @c --project option
+     *        @ref add_editor saw, else @c ALPHAENGINE_PROJECT, else the @c project.json beside the executable; empty
+     *        when none of them names one (build_panel.cpp).
+     */
+    std::filesystem::path launch_project();
+
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
     {
@@ -306,6 +335,7 @@ namespace editor
         bool memory{true};
         bool assets{false};
         bool ui_designer{false};
+        bool build{false};
     };
 
     /**
@@ -514,6 +544,19 @@ namespace editor
         // scene in front of the editor camera, or, for a scene, opened.
         void handle_viewport_drop(ImGuiID dockspace_id);
 
+        // -- Build window (build_panel.cpp) ---------------------------------
+
+        void draw_build_window();
+        // Starts building what the window names, unless a build is running.
+        void start_build();
+        // Moves the running build on and its log into the window's.
+        void update_build();
+        // With ALPHAENGINE_EDITOR_BUILD_REHEARSAL set to an output folder,
+        // builds the opened project into it on a fixed frame, to its end
+        // (blocking the frame), logging every line, and logs an error when
+        // the build fails, so a headless run builds and packages the game.
+        void rehearse_build();
+
         // ui_designer_panel.cpp
         void draw_ui_designer_window();
         // Opens the UI document @p path (a VFS path) in the UI Designer and shows it.
@@ -671,6 +714,9 @@ namespace editor
         // renderer keeps registered (and drops the rest) once they are built.
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
+        build_window_state m_build;
+        // Frames the build rehearsal has counted; -1 when it is off.
+        int m_build_rehearsal_frame{-1};
 
         // Set once init succeeds, so every entry point early-outs when
         // ImGui is not live.
