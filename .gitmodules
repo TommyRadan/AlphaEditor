@@ -1,3 +1,6 @@
 [submodule "alpha"]
 	path = alpha
 	url = https://github.com/TommyRadan/AlphaEngine.git
+[submodule "samples"]
+	path = samples
+	url = https://github.com/TommyRadan/AlphaSamples.git

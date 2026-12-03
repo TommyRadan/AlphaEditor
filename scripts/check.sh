@@ -20,7 +20,7 @@
 #   --fix            reformat with clang-format instead of failing on a diff
 #   --preset <name>  configure / build preset from CMakePresets.json (default: debug)
 #   --frames <n>     smoke-run length in frames on the default project (default: 300, as in CI)
-#   --projects       also smoke-run the editor on every project under alpha/projects/ besides the
+#   --projects       also smoke-run the editor on every project under samples/projects/ besides the
 #                    default one, with validation and in play mode, for 120 frames as in CI
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
@@ -31,7 +31,7 @@
 # Needs: cmake, ninja, gcc / clang 18, clang-format-18, clang-tidy-18
 # (run-clang-tidy-18), xvfb-run, the Vulkan loader, Mesa's lavapipe and the
 # Khronos validation layer (see CLAUDE.md for the package names), and the
-# engine's submodule checked out (git submodule update --init).
+# engine's and the samples' submodules checked out (git submodule update --init).
 
 set -uo pipefail
 
@@ -68,8 +68,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-if [ ! -f alpha/CMakeLists.txt ]; then
-    echo "check.sh: the engine's submodule is not checked out; run git submodule update --init" >&2
+if [ ! -f alpha/CMakeLists.txt ] || [ ! -f samples/projects/showcase/project.json ]; then
+    echo "check.sh: the engine's or the samples' submodule is not checked out; run git submodule update --init" >&2
     exit 2
 fi
 
@@ -95,7 +95,7 @@ record() { # name status [detail]
 }
 section() { printf '\n==== %s ====\n' "$1"; }
 
-# The files this run looks at, repository-relative; the engine's submodule is not among them.
+# The files this run looks at, repository-relative; the submodules are not among them.
 changed_files() {
     if [ "$all" = 1 ]; then
         git ls-files
@@ -229,11 +229,11 @@ if [ "$run_tests" = 1 ] && [ "$built" = 1 ] && [ "$tests_built" = 1 ]; then
 fi
 
 # ---- smoke runs ---------------------------------------------------------
-# The projects --projects adds: every directory under alpha/projects/ but the default one, showcase, which the build
+# The projects --projects adds: every directory under samples/projects/ but the default one, showcase, which the build
 # writes beside the executables as the project.json they run with no --project.
 other_projects=()
 if [ "$projects" = 1 ]; then
-    for dir in alpha/projects/*/; do
+    for dir in samples/projects/*/; do
         name=$(basename "$dir")
         [ "$name" = showcase ] || [ ! -f "$dir/project.json" ] || other_projects+=("$name")
     done
@@ -245,7 +245,7 @@ smoke() { # name log frames [project name] -- [extra env...]
     local name=$1 log=$2 run_frames=$3 project_args=()
     shift 3
     if [ "${1:-}" != -- ]; then
-        project_args=(--project "alpha/projects/$1")
+        project_args=(--project "samples/projects/$1")
         shift
     fi
     shift
