@@ -268,6 +268,9 @@ jobs:
   # overlay runs the default project; then the editor opens every other
   # project under alpha/projects/ with validation and in play mode.
   #
+  # A third entry builds the engine as a shared library (ALPHAENGINE_SHARED)
+  # and runs the same steps on it.
+  #
   # The unit tests run first, in the same build, so the sanitizer entry
   # runs them under the sanitizers too. Its leak check reads
   # .github/lsan-suppressions.txt, the engine's, which covers the state
@@ -284,6 +287,10 @@ jobs:
             cmake_args: ""
           - name: asan+ubsan
             cmake_args: -DALPHAENGINE_SANITIZE=address,undefined
+          # The engine as one shared library, which the editor links
+          # through the tools API in place of the static modules.
+          - name: shared
+            cmake_args: -DALPHAENGINE_SHARED=ON
     env:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
