@@ -1,0 +1,67 @@
+# The checks every first-party source passes: the identifier naming
+# convention, and the bug-finding, performance and static-analyzer
+# groups. WarningsAsErrors makes any finding fail run-clang-tidy, and so
+# the CI job. A check left out of an enabled group is listed with the
+# reason it is off:
+#   bugprone-easily-swappable-parameters    flags most multi-parameter signatures; changing them is API design
+#   bugprone-exception-escape               flags destructors and noexcept functions calling code it cannot prove nothrow
+#   bugprone-implicit-widening-of-multiplication-result
+#                                           mesh and buffer size arithmetic on 32-bit counts far below overflow
+#   bugprone-narrowing-conversions          the compilers' -Wconversion family, which the build also leaves off
+#   bugprone-unchecked-optional-access      cannot see accesses guarded by a class invariant or a test's REQUIRE
+#   performance-enum-size                   an enum's underlying type is chosen for its interfaces, not its size
+#   clang-analyzer-deadcode.DeadStores      flags the last link of a Vulkan pNext chain and defensive initial values
+#   clang-analyzer-optin.cplusplus.VirtualCall
+#                                           flags a destructor that calls its own class's override on purpose
+# A finding that is wrong at one site is silenced there with
+# NOLINT(<check>) and the reason.
+Checks: >-
+  -*,
+  readability-identifier-naming,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  -bugprone-unchecked-optional-access,
+  performance-*,
+  -performance-enum-size,
+  clang-analyzer-*,
+  -clang-analyzer-deadcode.DeadStores,
+  -clang-analyzer-optin.cplusplus.VirtualCall
+WarningsAsErrors: '*'
+# Only lint first-party subsystem headers. Vendored code (stb, cgltf)
+# and system/toolchain headers use their own naming conventions and would
+# otherwise flood diagnostics.
+HeaderFilterRegex: '[\\/](runtime|core|platform|assets|rendering_engine|editor|app|external|tests)[\\/]'
+
+CheckOptions:
+  # Types
+  - { key: readability-identifier-naming.NamespaceCase,          value: lower_case }
+  - { key: readability-identifier-naming.ClassCase,              value: lower_case }
+  - { key: readability-identifier-naming.StructCase,             value: lower_case }
+  - { key: readability-identifier-naming.UnionCase,              value: lower_case }
+  - { key: readability-identifier-naming.EnumCase,               value: lower_case }
+  - { key: readability-identifier-naming.TypeAliasCase,          value: lower_case }
+  - { key: readability-identifier-naming.TypedefCase,            value: lower_case }
+
+  # Functions and methods
+  - { key: readability-identifier-naming.FunctionCase,           value: lower_case }
+  - { key: readability-identifier-naming.MethodCase,             value: lower_case }
+
+  # Variables
+  - { key: readability-identifier-naming.VariableCase,           value: lower_case }
+  - { key: readability-identifier-naming.ParameterCase,          value: lower_case }
+  - { key: readability-identifier-naming.MemberCase,             value: lower_case }
+  - { key: readability-identifier-naming.EnumConstantCase,       value: lower_case }
+  - { key: readability-identifier-naming.GlobalConstantCase,     value: lower_case }
+  - { key: readability-identifier-naming.StaticConstantCase,     value: lower_case }
+
+  # Templates: keep the usual single-letter/CamelCase convention
+  - { key: readability-identifier-naming.TemplateParameterCase,  value: CamelCase }
+  - { key: readability-identifier-naming.TypeTemplateParameterCase, value: CamelCase }
+  - { key: readability-identifier-naming.ValueTemplateParameterCase, value: CamelCase }
+
+  # Macros stay UPPER_CASE (standard C/C++ convention)
+  - { key: readability-identifier-naming.MacroDefinitionCase,    value: UPPER_CASE }
+...
