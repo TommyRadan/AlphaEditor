@@ -74,14 +74,16 @@ target_link_libraries(alpha_editor PUBLIC AlphaEngine::tools AlphaEngine::imgui)
 target_link_libraries(alpha_editor_runner PUBLIC alpha_editor)
 target_link_libraries(alpha_overlay_runner PUBLIC alpha_editor)
 
-# The game modules of the engine's native sample (alpha/external/), which
-# the editor's executables link so they open every project under
-# alpha/projects/, the ones that install a game module among them.
+# The game modules of AlphaSamples' native sample (the submodule samples/,
+# src/), which the editor's executables link so they open every project
+# under samples/projects/, the ones that install a game module among them.
+# Only its sources, projects and content are used: the samples' own build
+# and the engine submodule they pin are not.
 set(alpha_sample_sources
-    alpha/external/custom_material_demo_module.cpp
-    alpha/external/modules.cpp
-    alpha/external/native_sample_module.cpp
-    alpha/external/post_tint_demo_module.cpp
+    samples/src/custom_material_demo_module.cpp
+    samples/src/modules.cpp
+    samples/src/native_sample_module.cpp
+    samples/src/post_tint_demo_module.cpp
 )
 
 # The executables, games defined with the engine's alpha_add_game()
@@ -95,13 +97,18 @@ set(alpha_sample_sources
 #                 (in a tools build; the plain game elsewhere)
 #
 # Both are written to Binaries/ (Binaries/<configuration>/ with a
-# multi-config generator) and run the engine's showcase when no project is
+# multi-config generator) and run the samples' showcase when no project is
 # named: AlphaEditor writes the project.json beside them, a copy of
-# alpha/projects/showcase/project.json whose content root is
-# alpha/content/, which AlphaOverlay shares.
+# samples/projects/showcase/project.json whose content root is
+# samples/content/, which AlphaOverlay shares. AlphaEditor is built with the
+# table of shader variants of the samples' content shaders
+# (samples/projects/showcase/variants.json, beside its project), which a
+# configuration without the tools runs on; AlphaOverlay, which names no
+# project and so no content its content shaders come from, outside the
+# tools configurations runs the projects that use none.
 alpha_add_game(AlphaEditor
-    PROJECT alpha/projects/showcase/project.json
-    CONTENT alpha/content
+    PROJECT samples/projects/showcase/project.json
+    CONTENT samples/content
     SOURCES ${alpha_sample_sources}
     NO_MAIN)
 target_link_libraries(AlphaEditor PRIVATE alpha_editor_runner)
