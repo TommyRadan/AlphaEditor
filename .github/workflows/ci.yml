@@ -269,11 +269,11 @@ jobs:
   # Vulkan implementation (lavapipe) with the Khronos validation layer, for
   # a bounded number of frames, and fails the step on any [ERR] or [FTL]
   # line (--fail-on-error), so a validation message, not only a crash,
-  # fails CI. The editor opens the engine's default project with
+  # fails CI. The editor opens the samples' default project with
   # validation and with synchronization validation, plays it and crate in
   # play mode, and renders its Assets panel; the game with the debug
   # overlay runs the default project; then the editor opens every other
-  # project under alpha/projects/ with validation and in play mode.
+  # project under samples/projects/ with validation and in play mode.
   #
   # The unit tests run first, in the same build, so the sanitizer entry
   # runs them under the sanitizers too. Its leak check reads
@@ -386,7 +386,7 @@ jobs:
           xvfb-run -a ./Binaries/AlphaEditor \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-editor-play.log
-          xvfb-run -a ./Binaries/AlphaEditor --project alpha/projects/crate \
+          xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/crate \
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-editor-play-crate.log
 
@@ -416,7 +416,7 @@ jobs:
         timeout-minutes: 40
         run: |
           set -euo pipefail
-          for project in alpha/projects/*/; do
+          for project in samples/projects/*/; do
             name=$(basename "${project}")
             if [ "${name}" = showcase ]; then
               continue
