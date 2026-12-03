@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2015-2026 Tomislav Radanovic
+
+# The editor's unit tests: one file per area of the editor's device-free
+# logic, plus the runner's entry point and the helpers the tests share
+# (support/). Every file builds into the one alpha_editor_tests executable
+# (see the root CMakeLists.txt), which links the editor and doctest.
+target_sources(alpha_editor_tests PRIVATE
+    main.cpp
+    support/test_support.cpp
+    support/test_support.hpp
+    editor/asset_catalog_tests.cpp
+    editor/asset_files_tests.cpp
+    editor/asset_workflow_tests.cpp
+    editor/command_stack_tests.cpp
+    editor/editor_camera_tests.cpp
+    editor/import_settings_tests.cpp
+    editor/play_session_tests.cpp
+    editor/prefab_edits_tests.cpp
+    editor/scene_commands_tests.cpp
+    editor/scene_files_tests.cpp
+    editor/ui_designer_tests.cpp
+)
