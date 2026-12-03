@@ -1,0 +1,17 @@
+# Build trees
+/build/
+/build-*/
+/Binaries/
+CMakeUserPresets.json
+compile_commands.json
+
+# Editor and OS files
+imgui.ini
+.vs/
+.vscode/
+.idea/
+.DS_Store
+
+# Claude Code: per-user settings and agent worktrees
+.claude/settings.local.json
+.claude/worktrees/
