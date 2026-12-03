@@ -148,6 +148,7 @@ jobs:
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DALPHAEDITOR_BUILD_PLAYER=OFF \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++
 
@@ -241,6 +242,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAEDITOR_BUILD_PLAYER=OFF \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
@@ -347,6 +349,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAEDITOR_BUILD_PLAYER=OFF \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
             ${{ matrix.cmake_args }}
 
@@ -439,6 +442,132 @@ jobs:
         with:
           name: smoke-logs-${{ matrix.name }}
           path: smoke-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # package: the Build window's acceptance. A Debug editor built with the
+  # prebuilt player (ALPHAEDITOR_BUILD_PLAYER) builds, headlessly through its
+  # build rehearsal (ALPHAENGINE_EDITOR_BUILD_REHEARSAL), a scripted project
+  # with loose content (crate), one with its content in an archive
+  # (lua_sample), both on the prebuilt player, and a native project
+  # (native_sample) through its CMake project, AlphaSamples, in Release;
+  # each folder is moved elsewhere and its game run for 60 frames on
+  # lavapipe with the validation layer, failing on any [ERR] / [FTL] line,
+  # which also fails the editor's run when a build fails.
+  # ---------------------------------------------------------------------------
+  package:
+    name: package (linux)
+    runs-on: ubuntu-24.04
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+      ALPHAENGINE_GRAPHICS_BACKEND: vulkan
+      SDL_AUDIO_DRIVER: dummy
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Install toolchain and dev headers
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++ \
+            mesa-vulkan-drivers vulkan-validationlayers xvfb
+          g++ --version
+
+      - name: Cache FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/_deps/*-src
+            build/_deps/*-subbuild
+            build/player-build/_deps/*-src
+            build/player-build/_deps/*-subbuild
+            ${{ runner.temp }}/out/NativeSample-build/_deps/*-src
+            ${{ runner.temp }}/out/NativeSample-build/_deps/*-subbuild
+          key: fetchcontent-package-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt') }}
+          restore-keys: fetchcontent-package-${{ runner.os }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-package-${{ github.sha }}
+          restore-keys: ccache-linux-package-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAEDITOR_BUILD_PLAYER=ON \
+            -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
+
+      - name: Build the editor and the prebuilt player
+        timeout-minutes: 90
+        run: cmake --build build --target AlphaEditor alpha_player
+
+      # Runs the editor on a project with the build rehearsal into
+      # $RUNNER_TEMP/out/<folder>, then moves the folder and runs the game in
+      # it with no arguments: the project its build made the default.
+      - name: Write the package script
+        run: |
+          cat > "${RUNNER_TEMP}/package.sh" <<'SCRIPT'
+          set -euo pipefail
+          project=$1 folder=$2 game=$3
+          out="${RUNNER_TEMP}/out/${folder}"
+          ALPHAENGINE_EDITOR_BUILD_REHEARSAL="${out}" xvfb-run -a ./Binaries/AlphaEditor \
+            --project "samples/projects/${project}" --width 640 --height 360 --frames 10 --fail-on-error \
+            2>&1 | tee "package-${folder}-build.log"
+          test -f "${out}.zip"
+          moved="${RUNNER_TEMP}/moved/${folder}"
+          rm -rf "${moved}"
+          mkdir -p "$(dirname "${moved}")"
+          mv "${out}" "${moved}"
+          ls -la "${moved}"
+          (cd / && xvfb-run -a "${moved}/${game}" --width 640 --height 360 --frames 60 --fail-on-error) \
+            2>&1 | tee "package-${folder}-run.log"
+          SCRIPT
+
+      - name: Build and run a scripted game (loose content)
+        timeout-minutes: 10
+        run: bash "${RUNNER_TEMP}/package.sh" crate Crate AlphaPlayer
+
+      - name: Build and run a scripted game (archive)
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_EDITOR_BUILD_ARCHIVE: "1"
+        run: |
+          bash "${RUNNER_TEMP}/package.sh" lua_sample LuaSample AlphaPlayer
+          test -f "${RUNNER_TEMP}/moved/LuaSample/content.apak"
+
+      # A native game through its CMake project, AlphaSamples, built in
+      # Release against this repository's engine (the samples' own engine
+      # submodule is not checked out): a full Release build of the engine.
+      - name: Build and run a native game
+        timeout-minutes: 120
+        env:
+          ALPHAENGINE_EDITOR_BUILD_CMAKE_ARGUMENTS: >-
+            -G Ninja -DALPHAENGINE_DIR=${{ github.workspace }}/alpha
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: bash "${RUNNER_TEMP}/package.sh" native_sample NativeSample AlphaSamples
+
+      - name: Upload package logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-logs
+          path: package-*.log
           if-no-files-found: ignore
           retention-days: 14
 
@@ -538,6 +667,8 @@ jobs:
           path: |
             build/_deps/*-src
             build/_deps/*-subbuild
+            build/player-build/_deps/*-src
+            build/player-build/_deps/*-subbuild
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
@@ -554,9 +685,12 @@ jobs:
           $ciArgs = @()
           if ('${{ matrix.configuration }}' -ne 'Release')
           {
+            # The prebuilt player, a second, Release build of the engine,
+            # is built by the Release entry alone.
+            $ciArgs += '-DALPHAEDITOR_BUILD_PLAYER=OFF'
             # /Z7 embeds the debug information in each object, which
             # sccache can cache, where /Zi's shared PDB cannot be.
-            $ciArgs = @('-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded')
+            $ciArgs += '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded'
           }
           cmake -S . -B build `
             -G Ninja `
@@ -584,7 +718,10 @@ jobs:
       - name: Verify output
         shell: pwsh
         run: |
-          foreach ($exe in @("Binaries\AlphaEditor.exe", "Binaries\AlphaOverlay.exe", "Binaries\project.json")) {
+          $expected = @("Binaries\AlphaEditor.exe", "Binaries\AlphaOverlay.exe", "Binaries\alpha_cook.exe", "Binaries\project.json")
+          # The Release entry builds the prebuilt player as well.
+          if ('${{ matrix.configuration }}' -eq 'Release') { $expected += "Binaries\player\AlphaPlayer.exe" }
+          foreach ($exe in $expected) {
             if (-not (Test-Path $exe)) { throw "Missing $exe" }
             Write-Host "Found $exe"
           }
@@ -664,6 +801,8 @@ jobs:
           path: |
             build/_deps/*-src
             build/_deps/*-subbuild
+            build/player-build/_deps/*-src
+            build/player-build/_deps/*-subbuild
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt', 'alpha/cmake/*.cmake') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
@@ -686,6 +825,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DALPHAEDITOR_BUILD_PLAYER=${{ matrix.configuration == 'Release' && 'ON' || 'OFF' }} \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build
@@ -697,7 +837,12 @@ jobs:
       - name: Verify output
         run: |
           set -euo pipefail
-          for file in Binaries/AlphaEditor Binaries/AlphaOverlay; do
+          files="Binaries/AlphaEditor Binaries/AlphaOverlay Binaries/alpha_cook"
+          # The Release entry builds the prebuilt player as well.
+          if [ "${{ matrix.configuration }}" = Release ]; then
+            files="${files} Binaries/player/AlphaPlayer"
+          fi
+          for file in ${files}; do
             if [ ! -x "${file}" ]; then
               echo "Missing ${file}" >&2
               exit 1
@@ -791,6 +936,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DALPHAEDITOR_BUILD_PLAYER=OFF \
             -DALPHAENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build editor

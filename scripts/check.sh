@@ -22,6 +22,11 @@
 #   --frames <n>     smoke-run length in frames on the default project (default: 300, as in CI)
 #   --projects       also smoke-run the editor on every project under samples/projects/ besides the
 #                    default one, with validation and in play mode, for 120 frames as in CI
+#   --package        also build the prebuilt player and have the editor build, through its Build window's
+#                    rehearsal, a scripted project with loose content (crate) and one into an archive
+#                    (lua_sample) on it, and a native project (native_sample) through its CMake project in
+#                    Release (a full Release build of the engine), moving each folder and running its game
+#                    for 60 frames, as CI's package job does
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
 #   --no-smoke       skip the smoke runs
@@ -44,6 +49,7 @@ fix=0
 preset=debug
 frames=300
 projects=0
+package=0
 project_frames=120
 run_tidy=1
 run_tests=1
@@ -58,6 +64,7 @@ while [ $# -gt 0 ]; do
         --preset) preset=$2; shift ;;
         --frames) frames=$2; shift ;;
         --projects) projects=1 ;;
+        --package) package=1 ;;
         --no-tidy) run_tidy=0 ;;
         --no-tests) run_tests=0 ;;
         --no-smoke) run_smoke=0 ;;
@@ -158,11 +165,13 @@ tests_built=0
 if [ "$run_build" = 1 ]; then
     section "configure and build ($preset)"
     targets=(AlphaEditor AlphaOverlay)
+    [ "$package" = 1 ] && targets+=(alpha_player)
     if [ "$run_tests" = 1 ]; then
         targets+=(alpha_editor_tests)
         tests_built=1
     fi
-    if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON > "$log_dir/configure-$preset.log" 2>&1; then
+    if cmake --preset "$preset" "${launcher_args[@]}" -DALPHAENGINE_WARNINGS_AS_ERRORS=ON \
+        -DALPHAEDITOR_BUILD_PLAYER=$([ "$package" = 1 ] && echo ON || echo OFF) > "$log_dir/configure-$preset.log" 2>&1; then
         if cmake --build "$build_dir" --target "${targets[@]}" 2>&1 | tee "$log_dir/build-$preset.log" | grep -E 'error|warning:|FAILED' | head -40; [ "${PIPESTATUS[0]}" = 0 ]; then
             record "build ($preset)" pass "${targets[*]}"
             built=1
@@ -285,6 +294,41 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     done
 elif [ "$run_smoke" = 1 ]; then
     record "smoke" skip "nothing built"
+fi
+
+# ---- packaging ----------------------------------------------------------
+# The editor builds a project into build-package/<folder> through its build rehearsal; the folder is then moved and
+# its game run with no arguments, as a player on a clean machine would.
+package_game() { # name project folder game [extra env...]
+    local name=$1 project=$2 folder=$3 game=$4
+    shift 4
+    local out="$repo_root/build-package/$folder" moved="$repo_root/build-package/moved/$folder"
+    if ! env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan \
+        SDL_AUDIO_DRIVER=dummy ALPHAENGINE_EDITOR_BUILD_REHEARSAL="$out" "$@" \
+        xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/$project" --width 640 --height 360 \
+        --frames 10 --fail-on-error > "$log_dir/package-$folder-build.log" 2>&1 || [ ! -f "$out.zip" ]; then
+        grep -E '\[ERR\]|\[FTL\]|error' "$log_dir/package-$folder-build.log" | tail -20
+        record "$name" FAIL "see build-logs/package-$folder-build.log"
+        return
+    fi
+    rm -rf "$moved" && mkdir -p "$(dirname "$moved")" && mv "$out" "$moved"
+    if (cd / && env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+        ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
+        xvfb-run -a "$moved/$game" --width 640 --height 360 --frames 60 --fail-on-error) \
+        > "$log_dir/package-$folder-run.log" 2>&1; then
+        record "$name" pass "built, moved and ran 60 frames"
+    else
+        grep -E '\[ERR\]|\[FTL\]' "$log_dir/package-$folder-run.log" | head -20
+        record "$name" FAIL "see build-logs/package-$folder-run.log"
+    fi
+}
+if [ "$package" = 1 ] && [ "$built" = 1 ]; then
+    section "packaging"
+    rm -rf "$repo_root/build-package"
+    package_game "package crate" crate Crate AlphaPlayer
+    package_game "package lua_sample (archive)" lua_sample LuaSample AlphaPlayer ALPHAENGINE_EDITOR_BUILD_ARCHIVE=1
+    package_game "package native_sample" native_sample NativeSample AlphaSamples \
+        "ALPHAENGINE_EDITOR_BUILD_CMAKE_ARGUMENTS=-G Ninja -DALPHAENGINE_DIR=$repo_root/alpha ${launcher_args[*]}"
 fi
 
 # ---- summary ------------------------------------------------------------
