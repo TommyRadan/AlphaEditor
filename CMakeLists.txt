@@ -38,6 +38,11 @@ set(ALPHAENGINE_DEVELOPMENT_CONFIGURATION ON CACHE BOOL
     "Add the Development configuration to a multi-config generator's configurations")
 
 option(ALPHAEDITOR_BUILD_TESTS "Build the editor's unit tests (alpha_editor_tests)" ${PROJECT_IS_TOP_LEVEL})
+# The prebuilt player the Build window ships a scripted game with
+# (player/): a second, Release build of the engine, so a build that does not
+# package games can leave it out.
+option(ALPHAEDITOR_BUILD_PLAYER "Build the prebuilt player (AlphaPlayer) the Build window ships scripted games with"
+    ${PROJECT_IS_TOP_LEVEL})
 
 add_subdirectory(alpha)
 
@@ -119,6 +124,48 @@ alpha_add_game(AlphaOverlay
 target_link_libraries(AlphaOverlay PRIVATE alpha_overlay_runner)
 
 set(alpha_editor_targets alpha_editor alpha_editor_runner alpha_overlay_runner AlphaEditor AlphaOverlay)
+
+# The engine's cook tool beside the editor, where the Build window runs it
+# from, copied after every link of the editor.
+add_custom_command(TARGET AlphaEditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:AlphaEngine::cook>" "$<TARGET_FILE_DIR:AlphaEditor>"
+    VERBATIM)
+
+# The prebuilt player (player/CMakeLists.txt), configured as a project of
+# its own on the same engine sources and built in Release, whatever the
+# editor's configuration, with the editor's compilers and options; its
+# package (the executable and the files it loads) is installed into
+# player/ beside the editor, where the Build window copies it from. Its
+# fetched dependencies go to its own build tree. The player has no code of
+# its own, so the editor's warnings-as-errors are not handed on: the
+# engine's code is held to them by the engine's own build.
+if(ALPHAEDITOR_BUILD_PLAYER)
+    include(ExternalProject)
+    set(alpha_player_arguments
+        -DALPHAENGINE_DIR=${PROJECT_SOURCE_DIR}/alpha
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+        -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
+    foreach(variable IN ITEMS CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER CMAKE_CXX_FLAGS
+            CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_DISABLE_PRECOMPILE_HEADERS)
+        if(DEFINED ${variable})
+            list(APPEND alpha_player_arguments "-D${variable}=${${variable}}")
+        endif()
+    endforeach()
+    ExternalProject_Add(alpha_player
+        SOURCE_DIR ${PROJECT_SOURCE_DIR}/player
+        BINARY_DIR ${CMAKE_BINARY_DIR}/player-build
+        CMAKE_GENERATOR ${CMAKE_GENERATOR}
+        CMAKE_GENERATOR_PLATFORM ${CMAKE_GENERATOR_PLATFORM}
+        CMAKE_ARGS ${alpha_player_arguments}
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release
+        INSTALL_COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR> --config Release
+            --prefix $<TARGET_FILE_DIR:AlphaEditor>/player
+        BUILD_ALWAYS ON
+        USES_TERMINAL_CONFIGURE ON
+        USES_TERMINAL_BUILD ON)
+    add_dependencies(alpha_player AlphaEditor)
+endif()
 
 # The editor's unit tests: its device-free logic, with no window, GPU
 # device or audio device (tests/).

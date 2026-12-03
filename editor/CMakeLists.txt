@@ -7,8 +7,9 @@
 # and ImGuizmo for those only); the device-free logic beneath the panels (the editor
 # camera's controller, the undo history, the scene commands, the scene
 # files, the asset files, the asset catalog, the import settings, the play
-# session, the prefab edits, the UI designer's document and the viewport
-# mapping) compiles in every configuration, and the unit tests build on it.
+# session, the prefab edits, the UI designer's document, the viewport
+# mapping, the build plan and the process runner beneath the Build window)
+# compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
     asset_catalog.cpp
@@ -16,6 +17,9 @@ target_sources(alpha_editor PRIVATE
     asset_files.cpp
     asset_files.hpp
     asset_placement.cpp
+    build_panel.cpp
+    build_plan.cpp
+    build_plan.hpp
     command_stack.cpp
     command_stack.hpp
     console_panel.cpp
@@ -38,6 +42,8 @@ target_sources(alpha_editor PRIVATE
     play.cpp
     prefab_edits.cpp
     prefab_edits.hpp
+    process.cpp
+    process.hpp
     play_session.cpp
     play_session.hpp
     post_panel.cpp

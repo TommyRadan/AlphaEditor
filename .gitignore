@@ -3,6 +3,7 @@
 /build-*/
 /Binaries/
 /build-logs/
+/build-package/
 CMakeUserPresets.json
 compile_commands.json
 
