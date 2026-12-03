@@ -181,6 +181,13 @@ jobs:
             # The first-party targets build against libc++ under Clang, so
             # the fetched C++ dependencies must too, or they do not link.
             cmake_args: -DCMAKE_CXX_FLAGS=-stdlib=libc++
+          # The engine as one shared library, which the tools API links in
+          # place of the static modules: the editor links against what the
+          # library exports, and its unit tests run on it.
+          - compiler: gcc-shared
+            cc: gcc
+            cxx: g++
+            cmake_args: -DALPHAENGINE_SHARED=ON
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
@@ -195,7 +202,7 @@ jobs:
           set -euxo pipefail
           sudo apt-get update
           case "${{ matrix.compiler }}" in
-            gcc)
+            gcc | gcc-shared)
               sudo apt-get install -y --no-install-recommends ${LINUX_DEV_PACKAGES} ccache g++
               ;;
             clang)
