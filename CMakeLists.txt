@@ -80,9 +80,18 @@ add_subdirectory(editor)
 # ImGui and ImGuizmo, which the engine fetches and builds, are linked in
 # the tools configurations only.
 target_include_directories(alpha_editor PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(alpha_editor
-    PUBLIC alpha_tools_api
-    PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
+#
+# With the shared engine (ALPHAENGINE_SHARED) the editor takes the tools
+# API's include path and links the shared library in place of the static
+# modules the tools API links, so the executables hold one engine.
+if(ALPHAENGINE_SHARED)
+    target_include_directories(alpha_editor PUBLIC
+        $<TARGET_PROPERTY:alpha_tools_api,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(alpha_editor PUBLIC alpha_engine_shared)
+else()
+    target_link_libraries(alpha_editor PUBLIC alpha_tools_api)
+endif()
+target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
 target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
 # The engine's headers are C++20, which the tools API, unlike
 # AlphaEngine::Engine, does not require of what links it.
