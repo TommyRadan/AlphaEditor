@@ -14,6 +14,7 @@
 
 #include <imgui.h>
 
+#include <alpha/config.hpp>
 #include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
@@ -67,7 +68,9 @@ namespace editor
                 }
             }
             ImGui::Checkbox("Axes", &m_visuals.axes);
+#if ALPHA_WITH_PHYSICS
             ImGui::Checkbox("Physics", &m_visuals.physics);
+#endif
             ImGui::Checkbox("Lights", &m_visuals.lights);
             ImGui::Checkbox("Cameras", &m_visuals.cameras);
 

@@ -4,9 +4,10 @@
 # AlphaEditor, the editor for AlphaEngine games, built on the engine as a
 # separate project: the engine is the git submodule alpha/, added with
 # add_subdirectory() as a game adds it, and the editor is a tool built
-# against its tools API (alpha_tools_api: the public API and every engine
-# header) that plugs into the engine's extension points for tools
-# (alpha/runtime/tool.hpp). CMake 3.25 is the oldest the engine builds
+# against the engine's tools contract (AlphaEngine::tools, the tools API:
+# the public API and every engine header; AlphaEngine::imgui) that plugs
+# into the engine's extension points for tools (alpha/runtime/tool.hpp).
+# CMake 3.25 is the oldest the engine builds
 # with, and so the oldest this project builds with.
 cmake_minimum_required(VERSION 3.25)
 
@@ -36,24 +37,9 @@ endif()
 set(ALPHAENGINE_DEVELOPMENT_CONFIGURATION ON CACHE BOOL
     "Add the Development configuration to a multi-config generator's configurations")
 
-# The editor lives in this repository, not in the engine's build.
-set(ALPHAENGINE_BUILD_EDITOR OFF CACHE BOOL "The editor is AlphaEditor's, not the engine's" FORCE)
-
 option(ALPHAEDITOR_BUILD_TESTS "Build the editor's unit tests (alpha_editor_tests)" ${PROJECT_IS_TOP_LEVEL})
 
 add_subdirectory(alpha)
-
-# The engine's tools gate: true in the configurations that have the tools
-# (Debug and Development), as a generator expression.
-get_property(ALPHAENGINE_TOOLS_ENABLED GLOBAL PROPERTY ALPHAENGINE_TOOLS_ENABLED)
-
-# The engine's sanitizers (ALPHAENGINE_SANITIZE, the -fsanitize= value),
-# which the engine applies to its own directory, apply to the editor's
-# targets as well, so the whole executable is instrumented alike.
-if(ALPHAENGINE_SANITIZE)
-    add_compile_options(-fsanitize=${ALPHAENGINE_SANITIZE} -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=${ALPHAENGINE_SANITIZE})
-endif()
 
 # The editor and its runners:
 #
@@ -76,26 +62,15 @@ add_subdirectory(editor)
 
 # Editor code includes its own headers by their path from this
 # repository's root (<editor/command_stack.hpp>), and the engine's by
-# theirs from the engine's (<runtime/scene.hpp>), through the tools API.
-# ImGui and ImGuizmo, which the engine fetches and builds, are linked in
-# the tools configurations only.
+# theirs from the engine's (<runtime/scene.hpp>), through the tools API,
+# AlphaEngine::tools: the static modules, or the shared engine with
+# ALPHAENGINE_SHARED, and the build settings (C++20, libc++ under Clang,
+# the sanitizers) the engine's code compiles with. AlphaEngine::imgui is
+# ImGui and ImGuizmo, with the ALPHAENGINE_HAS_IMGUI definition, in the
+# tools configurations only; it is public, so every target that includes
+# the editor's headers sees the same definition.
 target_include_directories(alpha_editor PUBLIC ${PROJECT_SOURCE_DIR})
-#
-# With the shared engine (ALPHAENGINE_SHARED) the editor takes the tools
-# API's include path and links the shared library in place of the static
-# modules the tools API links, so the executables hold one engine.
-if(ALPHAENGINE_SHARED)
-    target_include_directories(alpha_editor PUBLIC
-        $<TARGET_PROPERTY:alpha_tools_api,INTERFACE_INCLUDE_DIRECTORIES>)
-    target_link_libraries(alpha_editor PUBLIC alpha_engine_shared)
-else()
-    target_link_libraries(alpha_editor PUBLIC alpha_tools_api)
-endif()
-target_link_libraries(alpha_editor PRIVATE $<${ALPHAENGINE_TOOLS_ENABLED}:imgui>)
-target_compile_definitions(alpha_editor PUBLIC $<${ALPHAENGINE_TOOLS_ENABLED}:ALPHAENGINE_HAS_IMGUI>)
-# The engine's headers are C++20, which the tools API, unlike
-# AlphaEngine::Engine, does not require of what links it.
-target_compile_features(alpha_editor PUBLIC cxx_std_20)
+target_link_libraries(alpha_editor PUBLIC AlphaEngine::tools AlphaEngine::imgui)
 target_link_libraries(alpha_editor_runner PUBLIC alpha_editor)
 target_link_libraries(alpha_overlay_runner PUBLIC alpha_editor)
 
@@ -154,14 +129,11 @@ if(ALPHAEDITOR_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
     add_executable(alpha_editor_tests)
     add_subdirectory(tests)
-    # AlphaEngine::Engine, as a game's executable links it, for the
-    # precompiled shader variants and the link settings it carries.
-    target_link_libraries(alpha_editor_tests PRIVATE alpha_editor AlphaEngine::Engine doctest::doctest)
-    # The engine's manifest, which makes UTF-8 the process's code page on
-    # MSVC, as alpha_add_game() gives a game's executable.
-    if(MSVC)
-        target_sources(alpha_editor_tests PRIVATE alpha/platform/windows/alpha_engine.manifest)
-    endif()
+    # The tests link the editor, and through it the tools API alone: they
+    # register no table of precompiled shader variants, and the engine
+    # compiles a shader at run time should one need it.
+    target_link_libraries(alpha_editor_tests PRIVATE alpha_editor doctest::doctest)
+    alpha_windows_manifest(alpha_editor_tests)
     list(APPEND alpha_editor_targets alpha_editor_tests)
 endif()
 
