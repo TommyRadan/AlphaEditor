@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 
 #include <imgui.h>
 
@@ -199,11 +200,11 @@ namespace editor
         }
     }
 
-    // Draws the debug-draw list's text labels over the whole frame, each
-    // anchored where the active camera sees its world-space position: the
-    // rendered frame covers the main viewport, whose clip space is Y-up
-    // with depth in [0, 1]. A label behind the camera or past its far plane
-    // is skipped.
+    // Draws the debug-draw list's text labels, each anchored where the
+    // active camera sees its world-space position, through the mapping the
+    // gizmo uses (main_scene_rect, project_to_screen): the rectangle the
+    // camera renders into, clip space Y-up with depth in [0, 1]. A label
+    // behind the camera or past its far plane is skipped.
     void editor_layer::draw_debug_text()
     {
         const rendering_engine::render_world& world = m_engine->renderer->world();
@@ -215,22 +216,17 @@ namespace editor
         }
 
         const math::mat4 view_projection = camera->projection * camera->view;
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const screen_rect rect = main_scene_rect(camera->viewport);
         ImDrawList* draw_list = ImGui::GetForegroundDrawList();
         for (const rendering_engine::debug_draw::text_label& label : labels)
         {
-            const math::vec4 clip =
-                view_projection * math::vec4{label.position.x, label.position.y, label.position.z, 1.0f};
-            if (clip.w <= 0.0f || clip.z > clip.w)
+            const std::optional<math::vec2> anchor = project_to_screen(view_projection, label.position, rect);
+            if (!anchor.has_value())
             {
                 continue;
             }
-            const float x = clip.x / clip.w;
-            const float y = clip.y / clip.w;
-            const ImVec2 anchor{viewport->Pos.x + (x * 0.5f + 0.5f) * viewport->Size.x,
-                                viewport->Pos.y + (0.5f - y * 0.5f) * viewport->Size.y};
             draw_list->AddText(
-                anchor,
+                ImVec2{anchor->x, anchor->y},
                 ImGui::ColorConvertFloat4ToU32(ImVec4{label.color.x, label.color.y, label.color.z, 1.0f}),
                 label.text.c_str());
         }

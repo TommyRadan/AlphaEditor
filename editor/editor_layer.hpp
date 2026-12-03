@@ -39,6 +39,7 @@
 #include <editor/play_session.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/ui_designer.hpp>
+#include <editor/viewport_mapping.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
@@ -106,6 +107,13 @@ namespace editor
     };
 
     camera_rig find_active_camera(runtime::engine& engine);
+
+    /**
+     * @brief The rectangle of ImGui's main viewport, in its coordinates, that a camera with @p viewport renders
+     *        into (@ref scene_rect over the main viewport and the display framebuffer scale): where the gizmo and
+     *        the debug labels map the camera's clip space (gizmo.cpp).
+     */
+    screen_rect main_scene_rect(const rendering_engine::camera_viewport& viewport);
 
     /**
      * @brief Accepts an asset dragged from the Assets panel onto the ImGui

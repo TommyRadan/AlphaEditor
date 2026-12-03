@@ -21,6 +21,7 @@
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/camera.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
+#include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/components/camera_component.hpp>
 #include <runtime/engine.hpp>
@@ -104,6 +105,14 @@ namespace editor
         return found;
     }
 
+    screen_rect main_scene_rect(const rendering_engine::camera_viewport& viewport)
+    {
+        const ImGuiViewport* main = ImGui::GetMainViewport();
+        const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+        return scene_rect(viewport,
+                          display_frame{main->Pos.x, main->Pos.y, main->Size.x, main->Size.y, scale.x, scale.y});
+    }
+
     // Mode toggle and optional snapping for the transform gizmo
     // drawn over the viewport by draw_gizmo. The W/E/R shortcuts
     // (handle_gizmo_shortcuts) change the same m_gizmo.operation, so
@@ -179,9 +188,13 @@ namespace editor
     }
 
     // Translate / rotate / scale gizmo on the Hierarchy's current
-    // selection, drawn over @p dockspace_id's central node (the
-    // passthrough game view) in the active camera's view and
-    // projection. ImGuizmo::Manipulate always works in world space —
+    // selection, shown while @p dockspace_id's central node (the
+    // passthrough game view) is there. It is drawn exactly as the scene
+    // is: over the rectangle the active camera renders into
+    // (main_scene_rect: its viewport of the whole frame, which the panels
+    // partly cover, not the central node), with the camera's view and its
+    // unjittered projection at the aspect the frame renders at.
+    // ImGuizmo::Manipulate always works in world space —
     // m_gizmo.mode only orients the translate/rotate handles, and it
     // ignores the mode entirely for scale — so the manipulated result
     // is converted back to the node's local transform by undoing its
@@ -209,12 +222,13 @@ namespace editor
 
         ImGuizmo::SetOrthographic(dynamic_cast<const rendering_engine::orthographic_camera*>(cam) != nullptr);
         ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
-        ImGuizmo::SetRect(central->Pos.x, central->Pos.y, central->Size.x, central->Size.y);
+        const screen_rect rect = main_scene_rect(cam->viewport());
+        ImGuizmo::SetRect(rect.x, rect.y, rect.width, rect.height);
 
         runtime::node& node = *selected;
         core::math::mat4 world = node.world_matrix();
         const core::math::mat4 view = rendering_engine::view_matrix_from_world(rig.camera->world_matrix(*rig.owner));
-        const core::math::mat4 projection = cam->get_projection_matrix();
+        const core::math::mat4 projection = projection_for_output(*cam, m_engine->renderer->world().drawable_aspect());
 
         float snap[3] = {m_gizmo.snap_translate, m_gizmo.snap_translate, m_gizmo.snap_translate};
         if (m_gizmo.operation == ImGuizmo::ROTATE)
