@@ -20,4 +20,5 @@ target_sources(alpha_editor_tests PRIVATE
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
     editor/ui_designer_tests.cpp
+    editor/viewport_mapping_tests.cpp
 )
