@@ -12,13 +12,19 @@ target_sources(alpha_editor_tests PRIVATE
     editor/asset_catalog_tests.cpp
     editor/asset_files_tests.cpp
     editor/asset_workflow_tests.cpp
+    editor/build_plan_tests.cpp
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
     editor/import_settings_tests.cpp
     editor/play_session_tests.cpp
     editor/prefab_edits_tests.cpp
+    editor/process_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
     editor/ui_designer_tests.cpp
     editor/viewport_mapping_tests.cpp
 )
+
+# The CMake the build ran with: the process and build-plan tests run it
+# (cmake -E) as a child process every platform has.
+target_compile_definitions(alpha_editor_tests PRIVATE ALPHAEDITOR_TEST_CMAKE="${CMAKE_COMMAND}")

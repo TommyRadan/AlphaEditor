@@ -1,0 +1,6 @@
+{
+    "format": "alphaengine.project",
+    "version": 1,
+    "name": "AlphaPlayer",
+    "content_root": "content"
+}
