@@ -378,23 +378,13 @@ namespace editor
 {
     namespace
     {
-        // The --project option of the command line add_editor saw, if any.
-        std::optional<std::string> g_project_option;
+        // The command line add_editor saw, without argv[0]: the one the editor starts again with.
+        std::vector<std::string> g_arguments;
     } // namespace
 
-    std::filesystem::path launch_project()
+    const std::vector<std::string>& launch_arguments()
     {
-        if (g_project_option.has_value())
-        {
-            return core::os::utf8_path(*g_project_option);
-        }
-        if (const std::optional<std::string> variable = core::os::environment_variable("ALPHAENGINE_PROJECT"))
-        {
-            return core::os::utf8_path(*variable);
-        }
-        const std::filesystem::path beside = executable_directory() / app::k_project_file_name;
-        std::error_code ignored;
-        return std::filesystem::is_regular_file(beside, ignored) ? beside : std::filesystem::path{};
+        return g_arguments;
     }
 
     void add_overlay(app::application& application)
@@ -408,6 +398,8 @@ namespace editor
 
     void add_editor(app::application& application)
     {
+        // The editor opens a game's project to edit it whether or not this executable holds the game's code.
+        application.allow_missing_modules(true);
 #ifdef ALPHAENGINE_HAS_IMGUI
         application.add_tool([] { return create_editor(); });
 #else
@@ -419,7 +411,7 @@ namespace editor
 
     void add_editor(app::application& application, int argc, char* argv[])
     {
-        g_project_option = app::split_project_option(argc, argv).project;
+        g_arguments.assign(argv + std::min(argc, 1), argv + argc);
         add_editor(application);
     }
 } // namespace editor

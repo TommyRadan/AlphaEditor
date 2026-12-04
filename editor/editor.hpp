@@ -49,15 +49,17 @@ namespace editor
 
     /**
      * @brief Has @p application open its project under the standalone
-     *        editor (@ref create_editor) instead of playing it. In a build
-     *        without the tools the application then fails to start, saying
-     *        so.
+     *        editor (@ref create_editor) instead of playing it, even when
+     *        the project names game modules the executable lacks, which it
+     *        skips with a warning (@c app::application::allow_missing_modules).
+     *        In a build without the tools the application then fails to
+     *        start, saying so.
      */
     void add_editor(app::application& application);
 
     /**
-     * @brief @ref add_editor, with the command line @p argv the application runs with, whose @c --project option
-     *        names the project the editor opened, which its Build window builds.
+     * @brief @ref add_editor, with the command line @p argv the application runs with: the command line the editor
+     *        starts again with when it opens another project.
      */
     void add_editor(app::application& application, int argc, char* argv[]);
 

@@ -94,13 +94,3 @@ TEST_CASE("process: a terminated child reports a failure")
     child->terminate();
     CHECK(child->wait() != 0);
 }
-
-TEST_CASE("process: the executable's directory is the one the running test runner lives in")
-{
-    const std::filesystem::path directory = editor::executable_directory();
-    REQUIRE_FALSE(directory.empty());
-    std::error_code error;
-    CHECK(std::filesystem::is_directory(directory, error));
-    CHECK((std::filesystem::is_regular_file(directory / "alpha_editor_tests", error) ||
-           std::filesystem::is_regular_file(directory / "alpha_editor_tests.exe", error)));
-}

@@ -4,7 +4,6 @@
 #include <editor/process.hpp>
 
 #include <cerrno>
-#include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <string_view>
@@ -29,55 +28,12 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
 
 extern char** environ;
 #endif
 
 namespace editor
 {
-    std::filesystem::path executable_directory()
-    {
-        std::error_code error;
-#ifdef _WIN32
-        std::wstring buffer(MAX_PATH, L'\0');
-        for (;;)
-        {
-            const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-            if (length == 0)
-            {
-                return {};
-            }
-            if (length < buffer.size())
-            {
-                buffer.resize(length);
-                break;
-            }
-            buffer.resize(buffer.size() * 2);
-        }
-        const std::filesystem::path executable{buffer};
-#elif defined(__APPLE__)
-        std::uint32_t size = 0;
-        _NSGetExecutablePath(nullptr, &size);
-        std::string buffer(size, '\0');
-        if (_NSGetExecutablePath(buffer.data(), &size) != 0)
-        {
-            return {};
-        }
-        buffer.resize(std::strlen(buffer.c_str()));
-        const std::filesystem::path executable = std::filesystem::weakly_canonical(buffer, error);
-#else
-        const std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", error);
-#endif
-        if (error || executable.empty())
-        {
-            return {};
-        }
-        return executable.parent_path();
-    }
-
     struct child_process::impl
     {
         std::mutex mutex;

@@ -27,7 +27,7 @@
 
 #include <core/log.hpp>
 #include <core/os/os.hpp>
-#include <editor/process.hpp>
+#include <platform/platform.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/engine_settings.hpp>
 
@@ -76,7 +76,7 @@ namespace editor
         build_tools editor_tools(const runtime::engine& engine)
         {
             build_tools tools;
-            const fs::path base = executable_directory();
+            const fs::path base = platform::base_path();
             tools.cook = base / k_cook_executable;
             tools.player = base / "player";
             tools.engine_content = core::os::utf8_path(engine.settings->content.engine_root);
@@ -85,14 +85,13 @@ namespace editor
 
         // Fills the window's fields, once, from the project the editor opened: its output folder is
         // Builds/<project directory's name> under the working directory.
-        void initialise(build_window_state& state)
+        void initialise(build_window_state& state, const fs::path& project)
         {
             if (state.initialised)
             {
                 return;
             }
             state.initialised = true;
-            const fs::path project = launch_project();
             assign(state.project, core::os::path_to_utf8(project));
             std::error_code ignored;
             const fs::path project_directory = fs::is_directory(project, ignored) ? project : project.parent_path();
@@ -170,7 +169,7 @@ namespace editor
 
     void editor_layer::draw_build_window()
     {
-        initialise(m_build);
+        initialise(m_build, m_context->project().file);
 
         // The build moves on whether the window is shown or not.
         update_build();
@@ -262,7 +261,7 @@ namespace editor
         {
             return;
         }
-        initialise(m_build);
+        initialise(m_build, m_context->project().file);
         const std::optional<std::string> output = core::os::environment_variable("ALPHAENGINE_EDITOR_BUILD_REHEARSAL");
         assign(m_build.output, output.value_or(""));
         if (const std::optional<std::string> arguments =

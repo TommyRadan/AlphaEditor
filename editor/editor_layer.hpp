@@ -311,12 +311,8 @@ namespace editor
         std::string status;
     };
 
-    /**
-     * @brief The project the editor was opened on, as the application finds it: the @c --project option
-     *        @ref add_editor saw, else @c ALPHAENGINE_PROJECT, else the @c project.json beside the executable; empty
-     *        when none of them names one (build_panel.cpp).
-     */
-    std::filesystem::path launch_project();
+    /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
+    const std::vector<std::string>& launch_arguments();
 
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
