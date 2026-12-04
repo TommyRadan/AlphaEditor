@@ -483,7 +483,9 @@ jobs:
   # (native_sample) through its CMake project, AlphaSamples, in Release;
   # each folder is moved elsewhere and its game run for 60 frames on
   # lavapipe with the validation layer, failing on any [ERR] / [FTL] line,
-  # which also fails the editor's run when a build fails.
+  # which also fails the editor's run when a build fails. The editor also
+  # makes a scripted and a native project from its template, each of which
+  # is built, run and opened again.
   # ---------------------------------------------------------------------------
   package:
     name: package (linux)
@@ -519,6 +521,8 @@ jobs:
             build/player-build/_deps/*-subbuild
             ${{ runner.temp }}/out/NativeSample-build/_deps/*-src
             ${{ runner.temp }}/out/NativeSample-build/_deps/*-subbuild
+            ${{ runner.temp }}/out/NewNative-build/_deps/*-src
+            ${{ runner.temp }}/out/NewNative-build/_deps/*-subbuild
           key: fetchcontent-package-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt') }}
           restore-keys: fetchcontent-package-${{ runner.os }}-
 
@@ -555,7 +559,7 @@ jobs:
           project=$1 folder=$2 game=$3
           out="${RUNNER_TEMP}/out/${folder}"
           ALPHAENGINE_EDITOR_BUILD_REHEARSAL="${out}" xvfb-run -a ./Binaries/AlphaEditor \
-            --project "samples/projects/${project}" --width 640 --height 360 --frames 10 --fail-on-error \
+            --project "${project}" --width 640 --height 360 --frames 10 --fail-on-error \
             2>&1 | tee "package-${folder}-build.log"
           test -f "${out}.zip"
           moved="${RUNNER_TEMP}/moved/${folder}"
@@ -569,14 +573,14 @@ jobs:
 
       - name: Build and run a scripted game (loose content)
         timeout-minutes: 10
-        run: bash "${RUNNER_TEMP}/package.sh" crate Crate AlphaPlayer
+        run: bash "${RUNNER_TEMP}/package.sh" samples/projects/crate Crate AlphaPlayer
 
       - name: Build and run a scripted game (archive)
         timeout-minutes: 10
         env:
           ALPHAENGINE_EDITOR_BUILD_ARCHIVE: "1"
         run: |
-          bash "${RUNNER_TEMP}/package.sh" lua_sample LuaSample AlphaPlayer
+          bash "${RUNNER_TEMP}/package.sh" samples/projects/lua_sample LuaSample AlphaPlayer
           test -f "${RUNNER_TEMP}/moved/LuaSample/content.apak"
 
       # A native game through its CMake project, AlphaSamples, built in
@@ -589,7 +593,46 @@ jobs:
             -G Ninja -DALPHAENGINE_DIR=${{ github.workspace }}/alpha
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-        run: bash "${RUNNER_TEMP}/package.sh" native_sample NativeSample AlphaSamples
+        run: bash "${RUNNER_TEMP}/package.sh" samples/projects/native_sample NativeSample AlphaSamples
+
+      # The Projects window's acceptance: the editor makes a scripted project
+      # from its template (the project rehearsal,
+      # ALPHAENGINE_EDITOR_NEW_PROJECT), builds it, the folder is moved and
+      # run, and the editor opens the project again.
+      - name: Make, build, run and reopen a new scripted project
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          parent="${RUNNER_TEMP}/new-scripted"
+          mkdir -p "${parent}"
+          ALPHAENGINE_EDITOR_NEW_PROJECT="${parent}" xvfb-run -a ./Binaries/AlphaEditor \
+            --width 640 --height 360 --frames 10 --fail-on-error 2>&1 | tee package-new-scripted-create.log
+          test -f "${parent}/rehearsal_game/project.json"
+          bash "${RUNNER_TEMP}/package.sh" "${parent}/rehearsal_game" NewScripted AlphaPlayer
+          xvfb-run -a ./Binaries/AlphaEditor --project "${parent}/rehearsal_game" \
+            --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee package-new-scripted-reopen.log
+
+      # A native project made the same way, built through its CMake project
+      # against the engine the editor was built from, which the Build window
+      # hands it as ALPHAENGINE_DIR since it has none of its own; the editor,
+      # which does not hold the game's module, opens it again with a warning.
+      - name: Make, build, run and reopen a new native project
+        timeout-minutes: 120
+        env:
+          ALPHAENGINE_EDITOR_BUILD_CMAKE_ARGUMENTS: >-
+            -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: |
+          set -euo pipefail
+          parent="${RUNNER_TEMP}/new-native"
+          mkdir -p "${parent}"
+          ALPHAENGINE_EDITOR_NEW_PROJECT="${parent}" ALPHAENGINE_EDITOR_NEW_PROJECT_KIND=native \
+            xvfb-run -a ./Binaries/AlphaEditor --width 640 --height 360 --frames 10 --fail-on-error \
+            2>&1 | tee package-new-native-create.log
+          test -f "${parent}/rehearsal_game/CMakeLists.txt"
+          bash "${RUNNER_TEMP}/package.sh" "${parent}/rehearsal_game" NewNative RehearsalGame
+          xvfb-run -a ./Binaries/AlphaEditor --project "${parent}/rehearsal_game" \
+            --width 640 --height 360 --frames 60 --fail-on-error 2>&1 | tee package-new-native-reopen.log
 
       - name: Upload package logs
         if: failure()
