@@ -295,6 +295,43 @@ jobs:
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-shared-overlay.log
 
+      # Rebuilding game code: the engine's consumer module game, whose game
+      # code is a module library (ConsumerGameplay), is built once as the
+      # editor's rebuild configures it (into its CMake project's
+      # build/editor-debug, with the editor's compilers and the shared
+      # engine) and put beside its project; a source is changed, and the
+      # editor's rebuild rehearsal (ALPHAENGINE_EDITOR_REBUILD_REHEARSAL)
+      # rebuilds the library, puts it back and has the application reload
+      # it into the open project, whose objects come back running the new
+      # build.
+      - name: Rebuild and reload a game's code in the editor
+        if: matrix.compiler == 'gcc-shared'
+        timeout-minutes: 60
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+          ALPHAENGINE_GRAPHICS_BACKEND: vulkan
+          SDL_AUDIO_DRIVER: dummy
+        run: |
+          set -euo pipefail
+          game="${RUNNER_TEMP}/consumer"
+          cp -r alpha/tests/consumer "${game}"
+          build="${game}/build/editor-debug"
+          cmake -S "${game}" -B "${build}" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DALPHAENGINE_SHARED=ON -DALPHAENGINE_ROOT="${GITHUB_WORKSPACE}/alpha"
+          cmake --build "${build}" --target ConsumerGameplay
+          cp "${build}/bin/module_game/ConsumerGameplay.so" "${game}/module_game/"
+          sed -i 's/^#define CONSUMER_TURN_SPEED 1$/#define CONSUMER_TURN_SPEED 3/' \
+            "${game}/native_game/src/module.cpp"
+          ALPHAENGINE_EDITOR_REBUILD_REHEARSAL=1 \
+            ALPHAENGINE_EDITOR_REBUILD_CMAKE_ARGUMENTS="-DALPHAENGINE_ROOT=${GITHUB_WORKSPACE}/alpha" \
+            xvfb-run -a ./Binaries/AlphaEditor --project "${game}/module_game" \
+            --width 640 --height 360 --frames 90 --fail-on-error 2>&1 | tee rebuild-reload.log
+          grep -q "Module library 'ConsumerGameplay' reloaded" rebuild-reload.log
+          grep -q "consumer turn: speed 3" rebuild-reload.log
+
   # ---------------------------------------------------------------------------
   # smoke: runs the Debug editor headlessly under Xvfb, on Mesa's software
   # Vulkan implementation (lavapipe) with the Khronos validation layer, for

@@ -328,6 +328,20 @@ namespace editor
         std::string message;
     };
 
+    /** @brief Rebuilding the open project's game code: the rebuild in progress, its diagnostics, and its outcome. */
+    struct rebuild_state
+    {
+        std::unique_ptr<build_runner> runner;
+        // Whether the running rebuild's outcome has been reported (and the reload asked for).
+        bool reported{false};
+        // The diagnostics the last rebuild's compiler wrote, as "file:line: message".
+        std::vector<std::string> diagnostics;
+        std::size_t errors{0};
+        std::size_t warnings{0};
+        // Why the last rebuild could not start, or how it ended.
+        std::string status;
+    };
+
     /** @brief The Build window: what it builds and how, as typed, and the build in progress with its log. */
     struct build_window_state
     {
@@ -349,9 +363,6 @@ namespace editor
     };
 
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
-    const std::vector<std::string>& launch_arguments();
-
-    /** @brief The command line @ref add_editor saw, without @c argv[0]; empty when it saw none. */
     const std::vector<std::string>& launch_arguments();
 
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
@@ -606,6 +617,19 @@ namespace editor
 
         // -- Build window (build_panel.cpp) ---------------------------------
 
+        // -- Rebuilding game code (rebuild_panel.cpp, in the Build window) --
+
+        // Starts rebuilding the open project's game module libraries, unless a rebuild is running.
+        void start_rebuild();
+        // Moves the running rebuild on, streams its output to the console with the diagnostics picked out, and
+        // asks the application to reload the libraries once it succeeds.
+        void update_rebuild();
+        // The Build window's "Game code" section.
+        void draw_rebuild_section();
+        // With ALPHAENGINE_EDITOR_REBUILD_REHEARSAL set, rebuilds the game code on a fixed frame, to its end
+        // (blocking the frame), and asks for the reload, so a headless run rebuilds and reloads a game's code.
+        void rehearse_rebuild();
+
         void draw_build_window();
         // Starts building what the window names, unless a build is running.
         void start_build();
@@ -775,6 +799,9 @@ namespace editor
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
         build_window_state m_build;
+        rebuild_state m_rebuild;
+        // Frames the rebuild rehearsal has counted; -1 when it is off.
+        int m_rebuild_rehearsal_frame{-1};
         projects_window_state m_projects;
         project_settings_state m_project_settings;
         // Frames the project rehearsal has counted; -1 when it is off.

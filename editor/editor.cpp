@@ -148,6 +148,10 @@ namespace editor
             {
                 m_project_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_REBUILD_REHEARSAL").has_value())
+            {
+                m_rebuild_rehearsal_frame = 0;
+            }
             m_show.assets = true;
             // Opened on a project nobody named: the editor starts at the project list as well.
             const runtime::project_source source = m_context->project().source;
@@ -326,6 +330,7 @@ namespace editor
             rehearse_assets();
             rehearse_build();
             rehearse_new_project();
+            rehearse_rebuild();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();

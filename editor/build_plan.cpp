@@ -113,6 +113,47 @@ namespace editor
         return std::nullopt;
     }
 
+    bool install_library(const fs::path& build_tree, const fs::path& destination, std::string& error)
+    {
+        const fs::path name = destination.filename();
+        std::optional<fs::path> newest;
+        fs::file_time_type newest_time{};
+        std::error_code code;
+        for (fs::recursive_directory_iterator it{build_tree, fs::directory_options::skip_permission_denied, code}, end;
+             !code && it != end;
+             it.increment(code))
+        {
+            std::error_code ignored;
+            if (it->path().filename() != name || !it->is_regular_file(ignored))
+            {
+                continue;
+            }
+            const fs::file_time_type time = it->last_write_time(ignored);
+            if (!newest.has_value() || time > newest_time)
+            {
+                newest = it->path();
+                newest_time = time;
+            }
+        }
+        if (!newest.has_value())
+        {
+            error = "the build under " + utf8(build_tree) + " wrote no " + utf8(name);
+            return false;
+        }
+        if (fs::equivalent(*newest, destination, code))
+        {
+            return true;
+        }
+        fs::create_directories(destination.parent_path(), code);
+        fs::copy_file(*newest, destination, fs::copy_options::overwrite_existing, code);
+        if (code)
+        {
+            error = "cannot copy " + utf8(*newest) + " to " + utf8(destination) + ": " + code.message();
+            return false;
+        }
+        return true;
+    }
+
     std::optional<fs::path> find_player(const fs::path& player)
     {
         std::error_code ignored;
@@ -430,6 +471,13 @@ namespace editor
                 break;
             case build_step::kind::select_project:
                 if (!select_project(step.path, step.project_name, error))
+                {
+                    fail(error);
+                    return false;
+                }
+                break;
+            case build_step::kind::install_library:
+                if (!install_library(step.source, step.path, error))
                 {
                     fail(error);
                     return false;
