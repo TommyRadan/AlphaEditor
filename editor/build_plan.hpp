@@ -98,6 +98,9 @@ namespace editor
             /** @brief Points the @c project.json in @ref path at the packaged project @ref project_name (see
              *         @ref select_project). */
             select_project,
+            /** @brief Copies the newest file named as @ref path is under the build tree @ref source over @ref path
+             *         (see @ref install_library). */
+            install_library,
         };
 
         kind type{kind::run};
@@ -151,6 +154,15 @@ namespace editor
      *        it runs already. False, with the reason in @p error, when a file cannot be read or written.
      */
     bool select_project(const std::filesystem::path& output, const std::string& name, std::string& error);
+
+    /**
+     * @brief Copies the newest file under @p build_tree named as @p destination is (a library a build wrote,
+     *        wherever its target put it) over @p destination, the file the application loaded. False, with the reason
+     *        in @p error, when the tree holds no such file or it cannot be copied.
+     */
+    bool install_library(const std::filesystem::path& build_tree,
+                         const std::filesystem::path& destination,
+                         std::string& error);
 
     /**
      * @brief Carries out a @ref build_plan step by step: @ref update starts the next step, runs a file step at

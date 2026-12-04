@@ -172,8 +172,9 @@ namespace editor
     {
         initialise(m_build, m_context->project().file);
 
-        // The build moves on whether the window is shown or not.
+        // The build and the rebuild move on whether the window is shown or not.
         update_build();
+        update_rebuild();
         if (!m_show.build)
         {
             return;
@@ -228,6 +229,7 @@ namespace editor
         {
             ImGui::TextWrapped("%s", m_build.status.c_str());
         }
+        draw_rebuild_section();
 
         ImGui::Separator();
         if (ImGui::BeginChild(

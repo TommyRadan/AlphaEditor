@@ -54,6 +54,9 @@ target_sources(alpha_editor PRIVATE
     profiler_panel.cpp
     project_settings_panel.cpp
     projects_panel.cpp
+    rebuild_panel.cpp
+    rebuild_plan.cpp
+    rebuild_plan.hpp
     render_targets_panel.cpp
     scene_commands.cpp
     scene_commands.hpp
