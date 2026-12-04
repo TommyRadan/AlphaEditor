@@ -44,10 +44,16 @@ target_sources(alpha_editor PRIVATE
     prefab_edits.hpp
     process.cpp
     process.hpp
+    project_files.cpp
+    project_files.hpp
+    project_settings.cpp
+    project_settings.hpp
     play_session.cpp
     play_session.hpp
     post_panel.cpp
     profiler_panel.cpp
+    project_settings_panel.cpp
+    projects_panel.cpp
     render_targets_panel.cpp
     scene_commands.cpp
     scene_commands.hpp

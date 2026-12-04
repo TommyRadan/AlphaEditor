@@ -3,11 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <editor/process.hpp>
@@ -93,4 +95,33 @@ TEST_CASE("process: a terminated child reports a failure")
     REQUIRE(child != nullptr);
     child->terminate();
     CHECK(child->wait() != 0);
+}
+
+TEST_CASE("process: the executable's path is the running test runner's")
+{
+    const std::filesystem::path executable = editor::executable_path();
+    REQUIRE_FALSE(executable.empty());
+    std::error_code error;
+    CHECK(std::filesystem::is_regular_file(executable, error));
+    CHECK(executable.stem() == "alpha_editor_tests");
+}
+
+TEST_CASE("process: a detached process runs on its own, in the working directory it is given")
+{
+    const tests::temporary_directory directory;
+    editor::process_command command;
+    command.program = ALPHAEDITOR_TEST_CMAKE;
+    command.arguments = {"-E", "touch", "started"};
+    command.working_directory = directory.path();
+    std::string error;
+    REQUIRE_MESSAGE(editor::launch_detached(command, {"ALPHAENGINE_PROJECT"}, error), error);
+    std::error_code ignored;
+    for (int attempt = 0; attempt < 200 && !std::filesystem::exists(directory.path() / "started", ignored); ++attempt)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    }
+    CHECK(std::filesystem::exists(directory.path() / "started", ignored));
+
+    command.program = directory.path() / "no_such_program";
+    CHECK_FALSE(editor::launch_detached(command, {}, error));
 }

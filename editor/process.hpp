@@ -23,6 +23,9 @@
 
 namespace editor
 {
+    /** @brief The running executable's own path, or an empty path when the platform cannot say. */
+    std::filesystem::path executable_path();
+
     /** @brief What to run: the program, its arguments (without the program itself) and the working directory. */
     struct process_command
     {
@@ -31,6 +34,15 @@ namespace editor
         /** @brief The child's working directory; empty for the editor's own. */
         std::filesystem::path working_directory;
     };
+
+    /**
+     * @brief Starts @p command as a process of its own that outlives the editor: its output goes where the editor's
+     *        does, and it runs with the editor's environment less the variables @p unset_environment names. False,
+     *        with the reason in @p error, when it could not be started.
+     */
+    bool launch_detached(const process_command& command,
+                         const std::vector<std::string>& unset_environment,
+                         std::string& error);
 
     /** @brief A running, or finished, child process (see the file notes). */
     class child_process

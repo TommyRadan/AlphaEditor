@@ -146,6 +146,38 @@ TEST_CASE("build plan: a native game is configured, built and installed through 
     CHECK(plan->steps[4].project_name == "native_game");
 }
 
+TEST_CASE("build plan: a native game with no engine of its own is configured against the editor's")
+{
+    const tests::temporary_directory directory;
+    const fs::path game = directory.path() / "game";
+    editor::build_request request;
+    request.project = make_game(game, "native_game", true);
+    request.output = directory.path() / "out" / "NativeGame";
+    request.zip = false;
+    editor::build_tools tools = tools_with_player(directory.path());
+    tools.engine_source = directory.path() / "editor_engine";
+    const std::string engine_argument = "-DALPHAENGINE_DIR=" + core::os::path_to_utf8(tools.engine_source);
+
+    std::string error;
+    std::optional<editor::build_plan> plan = editor::plan_build(request, tools, error);
+    REQUIRE_MESSAGE(plan.has_value(), error);
+    CHECK(has_argument(plan->steps[0], engine_argument));
+
+    // One the request names wins.
+    request.cmake_arguments = {"-DALPHAENGINE_DIR=/elsewhere"};
+    plan = editor::plan_build(request, tools, error);
+    REQUIRE_MESSAGE(plan.has_value(), error);
+    CHECK_FALSE(has_argument(plan->steps[0], engine_argument));
+    CHECK(has_argument(plan->steps[0], "-DALPHAENGINE_DIR=/elsewhere"));
+
+    // So does one beside the game's CMake project, which its own build finds.
+    request.cmake_arguments.clear();
+    write(game, "alpha/CMakeLists.txt", "project(AlphaEngine VERSION 0.1.0)\n");
+    plan = editor::plan_build(request, tools, error);
+    REQUIRE_MESSAGE(plan.has_value(), error);
+    CHECK_FALSE(has_argument(plan->steps[0], engine_argument));
+}
+
 TEST_CASE("build plan: the CMake project is the first directory upward whose CMakeLists.txt declares a project")
 {
     const tests::temporary_directory directory;
