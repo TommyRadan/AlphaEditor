@@ -5,6 +5,7 @@
 
 #include <fstream>
 #include <iterator>
+#include <set>
 
 #include <core/os/os.hpp>
 
@@ -224,6 +225,46 @@ namespace editor
             path[index - 1]->erase(parts[index - 1]);
         }
         return true;
+    }
+
+    std::vector<settings_row> settings_rows(const core::settings_sources& sources,
+                                            const nlohmann::ordered_json& project_settings)
+    {
+        std::vector<std::pair<std::string, nlohmann::ordered_json>> project =
+            flatten_project_settings(project_settings);
+        std::set<std::string> seen;
+        std::vector<settings_row> rows;
+        rows.reserve(sources.values().size());
+        for (const core::settings_value_source& source : sources.values())
+        {
+            settings_row row;
+            row.key = source.section + "." + source.key;
+            row.registered = true;
+            row.effective = source.value;
+            row.layer = source.layer;
+            row.layers = source.layers;
+            for (const auto& [key, value] : project)
+            {
+                if (key == row.key)
+                {
+                    row.project = value;
+                }
+            }
+            row.overridden = row.project.has_value() && row.layer > core::settings_layer::project;
+            seen.insert(row.key);
+            rows.push_back(std::move(row));
+        }
+        for (auto& [key, value] : project)
+        {
+            if (!seen.contains(key))
+            {
+                settings_row row;
+                row.key = key;
+                row.project = std::move(value);
+                rows.push_back(std::move(row));
+            }
+        }
+        return rows;
     }
 
     nlohmann::ordered_json parse_project_setting_value(std::string_view text)

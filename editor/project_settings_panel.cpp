@@ -6,8 +6,9 @@
  * @brief The standalone editor's Project Settings window: the open project's file (app/project.hpp) — its name,
  *        content root, startup scene, game modules and module libraries — and the default settings it gives, edited
  *        and written back with Apply, or dropped with Revert. The engine reads the file when it starts, so the edits
- *        take effect when the project is next opened ("Apply and reopen" does both); the Settings panel shows the
- *        values in effect now, after the user's settings file, the environment and the command line.
+ *        take effect when the project is next opened ("Apply and reopen" does both). Every registered setting is
+ *        listed with the value in effect and the layer it came from (@c runtime::tool_context::settings_sources),
+ *        beside the project's own value.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -23,11 +24,13 @@
 #include <imgui.h>
 
 #include <core/os/os.hpp>
+#include <core/settings_sources.hpp>
 #include <editor/asset_catalog.hpp>
 #include <editor/editor_layer.hpp>
 #include <editor/project_files.hpp>
 #include <editor/project_settings.hpp>
 #include <runtime/engine.hpp>
+#include <runtime/tool.hpp>
 
 namespace editor
 {
@@ -176,36 +179,87 @@ namespace editor
         document.modules = split_lines(state.modules.data());
         document.module_libraries = split_lines(state.module_libraries.data());
 
-        ImGui::SeparatorText("Default settings");
-        ImGui::TextWrapped("The project's defaults, in the shape of settings.json: the user's settings file, the "
-                           "environment and the command line override them. The Settings panel shows the values "
-                           "in effect.");
+        ImGui::SeparatorText("Settings");
+        ImGui::TextWrapped("Every setting, the value in effect and the layer it came from (as the engine resolved them "
+                           "when it started), and the project's own default, which the user's settings file, the "
+                           "environment and the command line override. Select a row to set the project's value.");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##filter", "filter settings", state.filter.data(), state.filter.size());
+        const std::string filter = state.filter.data();
         std::optional<std::string> removed;
-        if (ImGui::BeginTable("##settings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
+        constexpr ImGuiTableFlags k_table_flags =
+            ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable;
+        if (ImGui::BeginTable("##settings", 5, k_table_flags, ImVec2{0.0f, ImGui::GetTextLineHeightWithSpacing() * 12}))
         {
+            ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Setting");
-            ImGui::TableSetupColumn("Value");
+            ImGui::TableSetupColumn("In effect");
+            ImGui::TableSetupColumn("From");
+            ImGui::TableSetupColumn("Project");
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-            for (const auto& [key, value] : flatten_project_settings(document.settings))
+            ImGui::TableHeadersRow();
+            for (const settings_row& row : settings_rows(m_context->settings_sources(), document.settings))
             {
+                if (!filter.empty() && row.key.find(filter) == std::string::npos)
+                {
+                    continue;
+                }
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                const std::string text = format_project_setting_value(value);
+                const std::string project = row.project.has_value() ? format_project_setting_value(*row.project) : "";
                 if (ImGui::Selectable(
-                        key.c_str(), key == state.setting_key.data(), ImGuiSelectableFlags_SpanAllColumns))
+                        row.key.c_str(), row.key == state.setting_key.data(), ImGuiSelectableFlags_SpanAllColumns))
                 {
-                    assign(state.setting_key, key);
-                    assign(state.setting_value, text);
+                    assign(state.setting_key, row.key);
+                    assign(state.setting_value,
+                           row.project.has_value() ? project : format_project_setting_value(row.effective));
+                }
+                if (row.registered && ImGui::IsItemHovered())
+                {
+                    std::string layers;
+                    for (const core::settings_layer_value& layer : row.layers)
+                    {
+                        layers +=
+                            std::string{core::settings_layer_name(layer.layer)} + ": " + layer.value.dump() + "\n";
+                    }
+                    ImGui::SetTooltip("%s", layers.c_str());
                 }
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(text.c_str());
-                ImGui::TableNextColumn();
-                ImGui::PushID(key.c_str());
-                if (ImGui::SmallButton("Remove"))
+                if (row.registered)
                 {
-                    removed = key;
+                    ImGui::TextUnformatted(format_project_setting_value(row.effective).c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(core::settings_layer_name(row.layer));
                 }
-                ImGui::PopID();
+                else
+                {
+                    ImGui::TextDisabled("-");
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("not a registered setting");
+                }
+                ImGui::TableNextColumn();
+                if (row.overridden)
+                {
+                    ImGui::TextColored(ImVec4{1.0f, 0.7f, 0.2f, 1.0f}, "%s", project.c_str());
+                    if (ImGui::IsItemHovered())
+                    {
+                        ImGui::SetTooltip("The %s overrides the project's value", core::settings_layer_name(row.layer));
+                    }
+                }
+                else
+                {
+                    ImGui::TextUnformatted(project.c_str());
+                }
+                ImGui::TableNextColumn();
+                if (row.project.has_value())
+                {
+                    ImGui::PushID(row.key.c_str());
+                    if (ImGui::SmallButton("Remove"))
+                    {
+                        removed = row.key;
+                    }
+                    ImGui::PopID();
+                }
             }
             ImGui::EndTable();
         }
