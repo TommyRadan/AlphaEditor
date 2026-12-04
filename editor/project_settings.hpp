@@ -26,6 +26,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <core/settings_sources.hpp>
+
 namespace editor
 {
     /** @brief A project file open for editing: its fields, and the whole file as read, for the keys it keeps. */
@@ -83,6 +85,32 @@ namespace editor
      *        the text itself as a string.
      */
     nlohmann::ordered_json parse_project_setting_value(std::string_view text);
+
+    /** @brief One setting as the window lists it: what is in effect, where it came from, and what the project sets. */
+    struct settings_row
+    {
+        /** @brief Its dotted key, @c section.key. */
+        std::string key;
+        /** @brief Whether the engine has a record of it; false for a key only the project names. */
+        bool registered{false};
+        /** @brief The value in effect, and the layer it came from (as the engine resolved them when it started). */
+        nlohmann::json effective;
+        core::settings_layer layer{core::settings_layer::compiled_default};
+        /** @brief What each layer that named it gave it, in the order they applied. */
+        std::vector<core::settings_layer_value> layers;
+        /** @brief What the project document, as edited, sets it to; nothing when it does not set it. */
+        std::optional<nlohmann::ordered_json> project;
+        /** @brief Whether the project sets it and a later layer (the settings file, the environment or the command
+         *         line) gave the value in effect, so the project's value does not show while that layer names it. */
+        bool overridden{false};
+    };
+
+    /**
+     * @brief The window's rows: every setting @p sources records, in its order, with what @p project_settings sets
+     *        it to, then the keys @p project_settings sets that @p sources does not record.
+     */
+    std::vector<settings_row> settings_rows(const core::settings_sources& sources,
+                                            const nlohmann::ordered_json& project_settings);
 
     /** @brief How @p value is typed back into the window: a string bare, anything else as JSON. */
     std::string format_project_setting_value(const nlohmann::ordered_json& value);

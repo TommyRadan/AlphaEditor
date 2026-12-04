@@ -322,6 +322,7 @@ namespace editor
         // One name per line.
         std::array<char, 1024> modules{};
         std::array<char, 1024> module_libraries{};
+        std::array<char, 128> filter{};
         std::array<char, 128> setting_key{};
         std::array<char, 512> setting_value{};
         std::string message;

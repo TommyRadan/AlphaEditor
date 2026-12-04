@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <app/project.hpp>
+#include <core/settings_sources.hpp>
 #include <editor/project_settings.hpp>
 #include <tests/support/test_support.hpp>
 
@@ -116,4 +117,47 @@ TEST_CASE("project settings: a typed value is a flag, a number, JSON or else tex
     CHECK(editor::format_project_setting_value("My Game") == "My Game");
     CHECK(editor::format_project_setting_value(0.5) == "0.5");
     CHECK(editor::format_project_setting_value(true) == "true");
+}
+
+TEST_CASE("project settings: each setting lists what is in effect, its layer, and what the project sets")
+{
+    core::settings_sources sources;
+    sources.add("window", "width", 1280);
+    sources.add("window", "title", "AlphaEngine");
+    sources.add("audio", "volume", 1.0);
+    sources.record("window", "title", core::settings_layer::project, "Game");
+    sources.record("window", "width", core::settings_layer::project, 800);
+    sources.record("window", "width", core::settings_layer::command_line, 640);
+
+    const nlohmann::ordered_json project = nlohmann::ordered_json::parse(
+        R"({"window": {"title": "Better Game", "width": 800}, "input": {"bindings": 1}})");
+    const std::vector<editor::settings_row> rows = editor::settings_rows(sources, project);
+    REQUIRE(rows.size() == 4);
+
+    // The project sets it, and the command line gave the value in effect.
+    CHECK(rows[0].key == "window.width");
+    CHECK(rows[0].registered);
+    CHECK(rows[0].effective == 640);
+    CHECK(rows[0].layer == core::settings_layer::command_line);
+    CHECK(rows[0].layers.size() == 3);
+    REQUIRE(rows[0].project.has_value());
+    CHECK(*rows[0].project == 800);
+    CHECK(rows[0].overridden);
+
+    // The project sets it, and its edited value differs from what the engine read at start.
+    CHECK(rows[1].key == "window.title");
+    CHECK(rows[1].effective == "Game");
+    CHECK(rows[1].layer == core::settings_layer::project);
+    CHECK(*rows[1].project == "Better Game");
+    CHECK_FALSE(rows[1].overridden);
+
+    // Neither sets it.
+    CHECK(rows[2].key == "audio.volume");
+    CHECK(rows[2].layer == core::settings_layer::compiled_default);
+    CHECK_FALSE(rows[2].project.has_value());
+
+    // A key only the project names.
+    CHECK(rows[3].key == "input.bindings");
+    CHECK_FALSE(rows[3].registered);
+    CHECK(*rows[3].project == 1);
 }
