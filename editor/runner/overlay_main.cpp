@@ -17,5 +17,6 @@ int main(int argc, char* argv[])
     app::application application{argc, argv};
     editor::add_overlay(application);
     app::register_modules(application);
+    app::register_plugins(application);
     return application.run();
 }
