@@ -156,9 +156,11 @@ namespace editor
     bool select_project(const std::filesystem::path& output, const std::string& name, std::string& error);
 
     /**
-     * @brief Copies the newest file under @p build_tree named as @p destination is (a library a build wrote,
-     *        wherever its target put it) over @p destination, the file the application loaded. False, with the reason
-     *        in @p error, when the tree holds no such file or it cannot be copied.
+     * @brief Puts the newest file under @p build_tree named as @p destination is (a library a build wrote,
+     *        wherever its target put it) in place of @p destination, the file the application loaded: copied beside
+     *        it under a temporary name, then renamed over it, so the destination is never seen half written. False,
+     *        with the reason in @p error and no temporary file left, when the tree holds no such file or it cannot be
+     *        put there.
      */
     bool install_library(const std::filesystem::path& build_tree,
                          const std::filesystem::path& destination,
