@@ -24,10 +24,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# What ships links with link-time optimisation, as the engine's own
-# top-level Release build does.
-set(ALPHAENGINE_LTO ON CACHE BOOL "Link-time optimisation of the first-party targets in Release")
-
 set(ALPHAENGINE_DIR "${PROJECT_SOURCE_DIR}/../alpha" CACHE PATH "The engine's source tree")
 add_subdirectory("${ALPHAENGINE_DIR}" alpha)
 
