@@ -13,9 +13,9 @@ cmake_minimum_required(VERSION 3.25)
 
 # The oldest macOS the engine runs on, which a top-level project sets
 # before its project() call (see the engine's root CMakeLists.txt).
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "The oldest macOS the build runs on")
-endif()
+# What the engine needs set before project(): the Development configuration
+# of a multi-config generator and the oldest macOS the build runs on.
+include("${CMAKE_CURRENT_SOURCE_DIR}/alpha/cmake/AlphaEnginePreProject.cmake")
 
 project(AlphaEditor C CXX)
 
@@ -34,8 +34,6 @@ get_property(alpha_editor_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG
 if(NOT alpha_editor_multi_config AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
-set(ALPHAENGINE_DEVELOPMENT_CONFIGURATION ON CACHE BOOL
-    "Add the Development configuration to a multi-config generator's configurations")
 
 option(ALPHAEDITOR_BUILD_TESTS "Build the editor's unit tests (alpha_editor_tests)" ${PROJECT_IS_TOP_LEVEL})
 # The prebuilt player the Build window ships a scripted game with
