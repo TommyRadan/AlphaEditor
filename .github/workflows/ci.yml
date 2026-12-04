@@ -332,6 +332,22 @@ jobs:
           grep -q "Module library 'ConsumerGameplay' reloaded" rebuild-reload.log
           grep -q "consumer turn: speed 3" rebuild-reload.log
 
+      # The acceptance of running a game's native code in the editor: the
+      # editor opens AlphaSamples' native sample, whose modules are the game
+      # module library AlphaSamplesGameplay, plays it, and reloads the
+      # library's second build (next/, whose crate rain falls twice as fast)
+      # put in its place while it plays; the crate rain comes back from the
+      # second build with the crates it had spawned.
+      - name: Reload the native sample's code while the editor plays it
+        if: matrix.compiler == 'gcc-shared'
+        timeout-minutes: 15
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+          ALPHAENGINE_GRAPHICS_BACKEND: vulkan
+          SDL_AUDIO_DRIVER: dummy
+        run: scripts/check_editor_reload.sh Binaries xvfb-run -a
+
   # ---------------------------------------------------------------------------
   # smoke: runs the Debug editor headlessly under Xvfb, on Mesa's software
   # Vulkan implementation (lavapipe) with the Khronos validation layer, for

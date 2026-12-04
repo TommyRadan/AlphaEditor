@@ -77,17 +77,35 @@ target_link_libraries(alpha_editor PUBLIC AlphaEngine::tools AlphaEngine::imgui)
 target_link_libraries(alpha_editor_runner PUBLIC alpha_editor)
 target_link_libraries(alpha_overlay_runner PUBLIC alpha_editor)
 
-# The game modules of AlphaSamples' native sample (the submodule samples/,
-# src/), which the editor's executables link so they open every project
-# under samples/projects/, the ones that install a game module among them.
-# Only its sources, projects and content are used: the samples' own build
-# and the engine submodule they pin are not.
-set(alpha_sample_sources
+# The game modules of AlphaSamples (the submodule samples/, src/), built as
+# the game module library its projects name, AlphaSamplesGameplay, as the
+# samples' own runner builds it (samples/src/CMakeLists.txt): with the
+# shared engine a library beside the editor's executables, where the
+# application finds a library a project names by its name alone, loads it
+# for the projects that name it and reloads it when it is rebuilt; with the
+# static engine linked into them. The editor's executables hold no game code
+# of their own, so a project's modules come from its library, which the
+# editor's Game code section rebuilds. Only the samples' sources, plugins,
+# projects and content are used: their own build and the engine submodule
+# they pin are not.
+set(alpha_samples_gameplay_sources
     samples/src/custom_material_demo_module.cpp
-    samples/src/modules.cpp
-    samples/src/native_sample_module.cpp
+    samples/src/library.cpp
     samples/src/post_tint_demo_module.cpp
 )
+set(alpha_samples_gameplay_features "")
+if("physics" IN_LIST ALPHAENGINE_FEATURES)
+    list(APPEND alpha_samples_gameplay_sources samples/src/native_sample_module.cpp)
+    list(APPEND alpha_samples_gameplay_features physics)
+endif()
+alpha_add_game_module(AlphaSamplesGameplay
+    SOURCES ${alpha_samples_gameplay_sources}
+    FEATURES ${alpha_samples_gameplay_features})
+
+# The samples' plugins (samples/plugins/), where alpha_add_game(... PLUGINS)
+# finds banner, the reference plugin, whose module the plugin project
+# installs; the editor's runners register it (app::register_plugins).
+list(APPEND ALPHAENGINE_PLUGIN_PATH "${PROJECT_SOURCE_DIR}/samples/plugins")
 
 # The executables, games defined with the engine's alpha_add_game()
 # (alpha/cmake/AlphaEngineGame.cmake) with the main() of one of the
@@ -100,26 +118,48 @@ set(alpha_sample_sources
 #                 (in a tools build; the plain game elsewhere)
 #
 # Both are written to Binaries/ (Binaries/<configuration>/ with a
-# multi-config generator) and run the samples' showcase when no project is
-# named: AlphaEditor writes the project.json beside them, a copy of
-# samples/projects/showcase/project.json whose content root is
-# samples/content/, which AlphaOverlay shares. AlphaEditor is built with the
-# table of shader variants of the samples' content shaders
-# (samples/projects/showcase/variants.json, beside its project), which a
-# configuration without the tools runs on; AlphaOverlay, which names no
-# project and so no content its content shaders come from, outside the
-# tools configurations runs the projects that use none.
+# multi-config generator), name the samples' module library and plugin, and
+# run the samples' showcase when no project is named: AlphaEditor writes the
+# project.json beside them, a copy of samples/projects/showcase/project.json
+# whose content root is samples/content/, which AlphaOverlay shares.
+# AlphaEditor is built with the table of shader variants of the samples'
+# content shaders (samples/projects/showcase/variants.json, beside its
+# project), which a configuration without the tools runs on; AlphaOverlay,
+# which names no project and so no content its content shaders come from,
+# outside the tools configurations runs the projects that use none.
 alpha_add_game(AlphaEditor
     PROJECT samples/projects/showcase/project.json
     CONTENT samples/content
-    SOURCES ${alpha_sample_sources}
+    MODULE_LIBRARIES AlphaSamplesGameplay
+    PLUGINS banner
     NO_MAIN)
 target_link_libraries(AlphaEditor PRIVATE alpha_editor_runner)
 
 alpha_add_game(AlphaOverlay
-    SOURCES ${alpha_sample_sources}
+    MODULE_LIBRARIES AlphaSamplesGameplay
+    PLUGINS banner
     NO_MAIN)
 target_link_libraries(AlphaOverlay PRIVATE alpha_overlay_runner)
+
+# With the shared engine, the library goes beside the executables, and a
+# second build of it, whose crate rain falls twice as fast and says so, to
+# next/ beside them, where the application does not look: CI's acceptance
+# copies it over the library while the editor plays the native sample,
+# which reloads it, as a rebuild would.
+if(TARGET AlphaEngine::engine_shared)
+    set_target_properties(AlphaSamplesGameplay PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:AlphaEditor>"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:AlphaEditor>")
+    alpha_add_game_module(AlphaSamplesGameplayNext
+        SOURCES ${alpha_samples_gameplay_sources}
+        FEATURES ${alpha_samples_gameplay_features})
+    target_compile_definitions(AlphaSamplesGameplayNext PRIVATE ALPHA_SAMPLES_NEXT_BUILD=1)
+    set_target_properties(AlphaSamplesGameplayNext PROPERTIES
+        OUTPUT_NAME AlphaSamplesGameplay
+        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:AlphaEditor>/next"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:AlphaEditor>/next")
+    add_dependencies(AlphaEditor AlphaSamplesGameplayNext)
+endif()
 
 set(alpha_editor_targets alpha_editor alpha_editor_runner alpha_overlay_runner AlphaEditor AlphaOverlay)
 
