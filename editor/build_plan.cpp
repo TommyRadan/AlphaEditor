@@ -227,6 +227,18 @@ namespace editor
             const fs::path build = parent / (folder + "-build");
             std::vector<std::string> configure{
                 "-S", utf8(*cmake_project), "-B", utf8(build), "-DCMAKE_BUILD_TYPE=" + request.configuration};
+            const bool names_engine =
+                std::any_of(request.cmake_arguments.begin(),
+                            request.cmake_arguments.end(),
+                            [](const std::string& argument) { return argument.starts_with("-DALPHAENGINE_DIR"); });
+            std::error_code missing;
+            const bool has_engine =
+                fs::is_regular_file(*cmake_project / "alpha" / "CMakeLists.txt", missing) ||
+                fs::is_regular_file(cmake_project->parent_path() / "alpha" / "CMakeLists.txt", missing);
+            if (!names_engine && !has_engine && !tools.engine_source.empty())
+            {
+                configure.push_back("-DALPHAENGINE_DIR=" + utf8(tools.engine_source));
+            }
             configure.insert(configure.end(), request.cmake_arguments.begin(), request.cmake_arguments.end());
             plan.steps.push_back(run_step("Configure " + utf8(*cmake_project), tools.cmake, std::move(configure)));
             plan.steps.push_back(run_step("Build (" + request.configuration + ")",

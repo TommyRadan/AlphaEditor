@@ -76,6 +76,12 @@ namespace editor
         std::filesystem::path engine_content;
         /** @brief The prebuilt player's folder (@c player/ beside the editor). */
         std::filesystem::path player;
+        /**
+         * @brief The engine's source tree the editor was built from, handed to a native game's configure as
+         *        @c ALPHAENGINE_DIR when its CMake project has no engine of its own (@c alpha/ beside it, or
+         *        @c ../alpha) and the request names none; empty to hand none.
+         */
+        std::filesystem::path engine_source;
     };
 
     /** @brief One step of a build. */

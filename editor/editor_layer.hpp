@@ -39,6 +39,7 @@
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
 #include <editor/play_session.hpp>
+#include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/viewport_mapping.hpp>
@@ -174,10 +175,11 @@ namespace editor
             quit,
             open_scene,
             new_scene,
+            open_project,
         };
 
         pending_action pending{pending_action::none};
-        // The scene file an open_scene action opens.
+        // The scene file an open_scene action opens, or the project file an open_project one opens.
         std::string pending_path;
         // Set once the prompt let a quit through, so the guard does too.
         bool quit_confirmed{false};
@@ -291,6 +293,40 @@ namespace editor
         std::string message;
     };
 
+    /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
+    struct projects_window_state
+    {
+        bool loaded{false};
+        // Newest first, as the recent list in the preference directory holds them.
+        std::vector<std::filesystem::path> recent;
+        std::array<char, 512> open_path{};
+        std::array<char, 128> new_name{};
+        std::array<char, 512> new_parent{};
+        // 0 for a scripted game, 1 for a native one.
+        int new_kind{0};
+        // Why the last action failed, or what it did.
+        std::string message;
+    };
+
+    /** @brief The Project Settings window: the open project's file as edited, the typed fields, and its message. */
+    struct project_settings_state
+    {
+        bool loaded{false};
+        std::filesystem::path file;
+        // The document as edited, and as last read or written, for Revert and the unsaved mark.
+        std::optional<project_document> document;
+        std::optional<project_document> saved;
+        std::array<char, 128> name{};
+        std::array<char, 512> content_root{};
+        std::array<char, 512> startup_scene{};
+        // One name per line.
+        std::array<char, 1024> modules{};
+        std::array<char, 1024> module_libraries{};
+        std::array<char, 128> setting_key{};
+        std::array<char, 512> setting_value{};
+        std::string message;
+    };
+
     /** @brief The Build window: what it builds and how, as typed, and the build in progress with its log. */
     struct build_window_state
     {
@@ -314,6 +350,9 @@ namespace editor
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
     const std::vector<std::string>& launch_arguments();
 
+    /** @brief The command line @ref add_editor saw, without @c argv[0]; empty when it saw none. */
+    const std::vector<std::string>& launch_arguments();
+
     /** @brief Which of the optional panels are open; toggled from the FPS overlay's context menu. */
     struct panel_visibility
     {
@@ -332,6 +371,8 @@ namespace editor
         bool assets{false};
         bool ui_designer{false};
         bool build{false};
+        bool projects{false};
+        bool project_settings{false};
     };
 
     /**
@@ -540,6 +581,28 @@ namespace editor
         // scene in front of the editor camera, or, for a scene, opened.
         void handle_viewport_drop(ImGuiID dockspace_id);
 
+        // -- Projects window (projects_panel.cpp) ---------------------------
+
+        void draw_projects_window();
+        // Reads the recent list once and puts the opened project at its front.
+        void load_recent_projects();
+        // Opens the project @p file in a new editor once the scenes are saved or their changes dropped.
+        void open_project(const std::filesystem::path& file);
+        // Starts the editor again on @p file and quits this one; false, with the reason shown, when it could not.
+        bool relaunch_on(const std::filesystem::path& file);
+        // Makes the project the New fields describe from the template; its file, or nothing with the reason shown.
+        std::optional<std::filesystem::path> create_project_from_fields();
+        // With ALPHAENGINE_EDITOR_NEW_PROJECT set to a folder, makes the project "Rehearsal Game" in it on a fixed
+        // frame (native with ALPHAENGINE_EDITOR_NEW_PROJECT_KIND=native, else scripted), logging an error when it
+        // cannot, so a headless run makes a project the next runs build, run and open.
+        void rehearse_new_project();
+
+        // -- Project Settings window (project_settings_panel.cpp) ----------
+
+        void draw_project_settings_window();
+        // Reads the open project's file into the window's document and fields.
+        void load_project_settings();
+
         // -- Build window (build_panel.cpp) ---------------------------------
 
         void draw_build_window();
@@ -711,6 +774,10 @@ namespace editor
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
         build_window_state m_build;
+        projects_window_state m_projects;
+        project_settings_state m_project_settings;
+        // Frames the project rehearsal has counted; -1 when it is off.
+        int m_project_rehearsal_frame{-1};
         // Frames the build rehearsal has counted; -1 when it is off.
         int m_build_rehearsal_frame{-1};
 

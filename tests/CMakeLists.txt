@@ -19,6 +19,8 @@ target_sources(alpha_editor_tests PRIVATE
     editor/play_session_tests.cpp
     editor/prefab_edits_tests.cpp
     editor/process_tests.cpp
+    editor/project_files_tests.cpp
+    editor/project_settings_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
     editor/ui_designer_tests.cpp
