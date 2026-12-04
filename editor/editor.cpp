@@ -10,11 +10,13 @@
 
 #include <editor/editor.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include <app/application.hpp>
 #include <app/project.hpp>
@@ -142,7 +144,14 @@ namespace editor
             {
                 m_build_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_NEW_PROJECT").has_value())
+            {
+                m_project_rehearsal_frame = 0;
+            }
             m_show.assets = true;
+            // Opened on a project nobody named: the editor starts at the project list as well.
+            m_show.projects = !launch_project_named();
+            load_recent_projects();
             LOG_INF("editor: standalone editor initialised, in edit mode");
             return;
         }
@@ -314,6 +323,7 @@ namespace editor
             rehearse_play();
             rehearse_assets();
             rehearse_build();
+            rehearse_new_project();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -343,6 +353,11 @@ namespace editor
         draw_asset_browser_window();
         draw_ui_designer_window();
         draw_build_window();
+        if (m_mode == editor_mode::standalone)
+        {
+            draw_projects_window();
+            draw_project_settings_window();
+        }
         draw_gizmo(dockspace_id);
         if (m_mode == editor_mode::standalone)
         {
@@ -380,7 +395,19 @@ namespace editor
     {
         // The --project option of the command line add_editor saw, if any.
         std::optional<std::string> g_project_option;
+        // That command line without argv[0], which the editor starts again with on another project.
+        std::vector<std::string> g_arguments;
     } // namespace
+
+    const std::vector<std::string>& launch_arguments()
+    {
+        return g_arguments;
+    }
+
+    bool launch_project_named()
+    {
+        return g_project_option.has_value() || core::os::environment_variable("ALPHAENGINE_PROJECT").has_value();
+    }
 
     std::filesystem::path launch_project()
     {
@@ -420,6 +447,7 @@ namespace editor
     void add_editor(app::application& application, int argc, char* argv[])
     {
         g_project_option = app::split_project_option(argc, argv).project;
+        g_arguments.assign(argv + std::min(argc, 1), argv + argc);
         add_editor(application);
     }
 } // namespace editor

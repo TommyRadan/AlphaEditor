@@ -80,6 +80,7 @@ namespace editor
             tools.cook = base / k_cook_executable;
             tools.player = base / "player";
             tools.engine_content = core::os::utf8_path(engine.settings->content.engine_root);
+            tools.engine_source = core::os::utf8_path(ALPHAEDITOR_ENGINE_SOURCE_DIR);
             return tools;
         }
 

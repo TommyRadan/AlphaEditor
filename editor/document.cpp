@@ -101,6 +101,13 @@ namespace editor
             m_selection.reset();
             new_scene(scenes, "untitled", m_scene_view.scene);
             break;
+        case pending_action::open_project:
+            if (relaunch_on(core::os::utf8_path(path)))
+            {
+                m_document.quit_confirmed = true;
+                m_engine->events->emit<core::quit_requested>();
+            }
+            return;
         case pending_action::none:
             return;
         }
@@ -132,6 +139,9 @@ namespace editor
     {
         using pending_action = document_state::pending_action;
         const bool editing = !playing();
+        ImGui::MenuItem("Projects...", nullptr, &m_show.projects);
+        ImGui::MenuItem("Project settings...", nullptr, &m_show.project_settings);
+        ImGui::Separator();
         if (ImGui::MenuItem("New scene", nullptr, false, editing))
         {
             request(pending_action::new_scene);

@@ -131,6 +131,16 @@ add_custom_command(TARGET AlphaEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:AlphaEngine::cook>" "$<TARGET_FILE_DIR:AlphaEditor>"
     VERBATIM)
 
+# The template a new project starts from, AlphaSamples' hello_world, in
+# templates/ beside the editor, where the Projects window copies it from;
+# and the engine the editor is built from, which a new native project
+# builds against when it has no engine of its own (editor/project_files.hpp).
+add_custom_command(TARGET AlphaEditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/samples/hello_world"
+        "$<TARGET_FILE_DIR:AlphaEditor>/templates/hello_world"
+    VERBATIM)
+target_compile_definitions(alpha_editor PRIVATE ALPHAEDITOR_ENGINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}/alpha")
+
 # The prebuilt player (player/CMakeLists.txt), configured as a project of
 # its own on the same engine sources and built in Release, whatever the
 # editor's configuration, with the editor's compilers and options; its

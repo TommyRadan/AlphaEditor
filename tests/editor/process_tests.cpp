@@ -3,11 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <editor/process.hpp>
@@ -103,4 +105,24 @@ TEST_CASE("process: the executable's directory is the one the running test runne
     CHECK(std::filesystem::is_directory(directory, error));
     CHECK((std::filesystem::is_regular_file(directory / "alpha_editor_tests", error) ||
            std::filesystem::is_regular_file(directory / "alpha_editor_tests.exe", error)));
+}
+
+TEST_CASE("process: a detached process runs on its own, in the working directory it is given")
+{
+    const tests::temporary_directory directory;
+    editor::process_command command;
+    command.program = ALPHAEDITOR_TEST_CMAKE;
+    command.arguments = {"-E", "touch", "started"};
+    command.working_directory = directory.path();
+    std::string error;
+    REQUIRE_MESSAGE(editor::launch_detached(command, {"ALPHAENGINE_PROJECT"}, error), error);
+    std::error_code ignored;
+    for (int attempt = 0; attempt < 200 && !std::filesystem::exists(directory.path() / "started", ignored); ++attempt)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    }
+    CHECK(std::filesystem::exists(directory.path() / "started", ignored));
+
+    command.program = directory.path() / "no_such_program";
+    CHECK_FALSE(editor::launch_detached(command, {}, error));
 }

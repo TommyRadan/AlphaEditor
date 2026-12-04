@@ -26,7 +26,8 @@
 #                    rehearsal, a scripted project with loose content (crate) and one into an archive
 #                    (lua_sample) on it, and a native project (native_sample) through its CMake project in
 #                    Release (a full Release build of the engine), moving each folder and running its game
-#                    for 60 frames, as CI's package job does
+#                    for 60 frames, and has the editor make a scripted project from its template, build and
+#                    run it the same way and open it again, as CI's package job does
 #   --no-tidy        skip clang-tidy
 #   --no-tests       skip the unit tests
 #   --no-smoke       skip the smoke runs
@@ -299,13 +300,13 @@ fi
 # ---- packaging ----------------------------------------------------------
 # The editor builds a project into build-package/<folder> through its build rehearsal; the folder is then moved and
 # its game run with no arguments, as a player on a clean machine would.
-package_game() { # name project folder game [extra env...]
+package_game() { # name project-path folder game [extra env...]
     local name=$1 project=$2 folder=$3 game=$4
     shift 4
     local out="$repo_root/build-package/$folder" moved="$repo_root/build-package/moved/$folder"
     if ! env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan \
         SDL_AUDIO_DRIVER=dummy ALPHAENGINE_EDITOR_BUILD_REHEARSAL="$out" "$@" \
-        xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/$project" --width 640 --height 360 \
+        xvfb-run -a ./Binaries/AlphaEditor --project "$project" --width 640 --height 360 \
         --frames 10 --fail-on-error > "$log_dir/package-$folder-build.log" 2>&1 || [ ! -f "$out.zip" ]; then
         grep -E '\[ERR\]|\[FTL\]|error' "$log_dir/package-$folder-build.log" | tail -20
         record "$name" FAIL "see build-logs/package-$folder-build.log"
@@ -322,13 +323,43 @@ package_game() { # name project folder game [extra env...]
         record "$name" FAIL "see build-logs/package-$folder-run.log"
     fi
 }
+# Has the editor make a project of @kind from its template (the project
+# rehearsal), builds and runs it as package_game does, then opens it in the
+# editor again.
+new_project() { # name kind folder game [extra env...]
+    local name=$1 kind=$2 folder=$3 game=$4
+    shift 4
+    local parent="$repo_root/build-package/new-$kind"
+    local project="$parent/rehearsal_game"
+    rm -rf "$parent" && mkdir -p "$parent"
+    if ! env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ALPHAENGINE_GRAPHICS_BACKEND=vulkan \
+        SDL_AUDIO_DRIVER=dummy ALPHAENGINE_EDITOR_NEW_PROJECT="$parent" ALPHAENGINE_EDITOR_NEW_PROJECT_KIND="$kind" \
+        xvfb-run -a ./Binaries/AlphaEditor --width 640 --height 360 --frames 10 --fail-on-error \
+        > "$log_dir/new-$kind-create.log" 2>&1 || [ ! -f "$project/project.json" ]; then
+        grep -E '\[ERR\]|\[FTL\]' "$log_dir/new-$kind-create.log" | tail -20
+        record "$name" FAIL "see build-logs/new-$kind-create.log"
+        return
+    fi
+    package_game "$name (built)" "$project" "$folder" "$game" "$@"
+    if env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+        ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
+        xvfb-run -a ./Binaries/AlphaEditor --project "$project" --width 640 --height 360 --frames 60 \
+        --fail-on-error > "$log_dir/new-$kind-reopen.log" 2>&1; then
+        record "$name (reopened)" pass "the editor opened it again, 60 frames"
+    else
+        grep -E '\[ERR\]|\[FTL\]' "$log_dir/new-$kind-reopen.log" | head -20
+        record "$name (reopened)" FAIL "see build-logs/new-$kind-reopen.log"
+    fi
+}
 if [ "$package" = 1 ] && [ "$built" = 1 ]; then
     section "packaging"
     rm -rf "$repo_root/build-package"
-    package_game "package crate" crate Crate AlphaPlayer
-    package_game "package lua_sample (archive)" lua_sample LuaSample AlphaPlayer ALPHAENGINE_EDITOR_BUILD_ARCHIVE=1
-    package_game "package native_sample" native_sample NativeSample AlphaSamples \
+    package_game "package crate" samples/projects/crate Crate AlphaPlayer
+    package_game "package lua_sample (archive)" samples/projects/lua_sample LuaSample AlphaPlayer \
+        ALPHAENGINE_EDITOR_BUILD_ARCHIVE=1
+    package_game "package native_sample" samples/projects/native_sample NativeSample AlphaSamples \
         "ALPHAENGINE_EDITOR_BUILD_CMAKE_ARGUMENTS=-G Ninja -DALPHAENGINE_DIR=$repo_root/alpha ${launcher_args[*]}"
+    new_project "new scripted project" scripted NewScripted AlphaPlayer
 fi
 
 # ---- summary ------------------------------------------------------------

@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <mutex>
 #include <string_view>
 #include <system_error>
@@ -40,6 +41,11 @@ namespace editor
 {
     std::filesystem::path executable_directory()
     {
+        return executable_path().parent_path();
+    }
+
+    std::filesystem::path executable_path()
+    {
         std::error_code error;
 #ifdef _WIN32
         std::wstring buffer(MAX_PATH, L'\0');
@@ -57,7 +63,7 @@ namespace editor
             }
             buffer.resize(buffer.size() * 2);
         }
-        const std::filesystem::path executable{buffer};
+        std::filesystem::path executable{buffer};
 #elif defined(__APPLE__)
         std::uint32_t size = 0;
         _NSGetExecutablePath(nullptr, &size);
@@ -67,15 +73,15 @@ namespace editor
             return {};
         }
         buffer.resize(std::strlen(buffer.c_str()));
-        const std::filesystem::path executable = std::filesystem::weakly_canonical(buffer, error);
+        std::filesystem::path executable = std::filesystem::weakly_canonical(buffer, error);
 #else
-        const std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", error);
+        std::filesystem::path executable = std::filesystem::read_symlink("/proc/self/exe", error);
 #endif
         if (error || executable.empty())
         {
             return {};
         }
-        return executable.parent_path();
+        return executable;
     }
 
     struct child_process::impl
@@ -472,6 +478,112 @@ namespace editor
         }
 #else
         ::kill(-m_impl->pid, SIGTERM);
+#endif
+    }
+
+    bool launch_detached(const process_command& command,
+                         const std::vector<std::string>& unset_environment,
+                         std::string& error)
+    {
+        const auto unset = [&unset_environment](std::string_view entry)
+        {
+            const std::string_view name = entry.substr(0, entry.find('='));
+            for (const std::string& variable : unset_environment)
+            {
+                if (name == variable)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+#ifdef _WIN32
+        // The editor's environment block, less the variables to unset: NUL-separated entries ending in an empty one.
+        std::wstring environment;
+        if (wchar_t* block = GetEnvironmentStringsW(); block != nullptr)
+        {
+            for (const wchar_t* entry = block; *entry != L'\0'; entry += std::wcslen(entry) + 1)
+            {
+                const std::string narrow = core::os::path_to_utf8(std::filesystem::path{std::wstring{entry}});
+                if (!unset(narrow))
+                {
+                    environment.append(entry);
+                    environment.push_back(L'\0');
+                }
+            }
+            FreeEnvironmentStringsW(block);
+        }
+        environment.push_back(L'\0');
+
+        std::wstring line = quote_argument(command.program.wstring());
+        for (const std::string& argument : command.arguments)
+        {
+            line += L' ';
+            line += quote_argument(core::os::utf8_path(argument).wstring());
+        }
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION info{};
+        const std::wstring directory = command.working_directory.wstring();
+        const BOOL started = CreateProcessW(nullptr,
+                                            line.data(),
+                                            nullptr,
+                                            nullptr,
+                                            FALSE,
+                                            CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_PROCESS_GROUP,
+                                            environment.data(),
+                                            directory.empty() ? nullptr : directory.c_str(),
+                                            &startup,
+                                            &info);
+        if (started == 0)
+        {
+            error = "cannot start " + core::os::path_to_utf8(command.program) + " (error " +
+                    std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+        return true;
+#else
+        std::vector<char*> environment;
+        for (char** entry = environ; *entry != nullptr; ++entry)
+        {
+            if (!unset(*entry))
+            {
+                environment.push_back(*entry);
+            }
+        }
+        environment.push_back(nullptr);
+
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        const std::string directory = command.working_directory.string();
+        if (!directory.empty())
+        {
+            posix_spawn_file_actions_addchdir_np(&actions, directory.c_str());
+        }
+        const std::string program = command.program.string();
+        std::vector<std::string> owned;
+        owned.reserve(command.arguments.size() + 1);
+        owned.push_back(program);
+        owned.insert(owned.end(), command.arguments.begin(), command.arguments.end());
+        std::vector<char*> argv;
+        argv.reserve(owned.size() + 1);
+        for (std::string& argument : owned)
+        {
+            argv.push_back(argument.data());
+        }
+        argv.push_back(nullptr);
+
+        pid_t pid = -1;
+        const int result = ::posix_spawnp(&pid, program.c_str(), &actions, nullptr, argv.data(), environment.data());
+        posix_spawn_file_actions_destroy(&actions);
+        if (result != 0)
+        {
+            error = "cannot start " + program + ": " + std::strerror(result);
+            return false;
+        }
+        return true;
 #endif
     }
 } // namespace editor
