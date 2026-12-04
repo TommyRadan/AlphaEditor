@@ -14,9 +14,8 @@
 # what a game ships. ALPHAENGINE_DIR names the engine's source tree.
 cmake_minimum_required(VERSION 3.25)
 
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "The oldest macOS the build runs on")
-endif()
+set(ALPHAENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../alpha" CACHE PATH "The engine's source tree")
+include("${ALPHAENGINE_DIR}/cmake/AlphaEnginePreProject.cmake")
 
 project(AlphaPlayer C CXX)
 
@@ -24,7 +23,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(ALPHAENGINE_DIR "${PROJECT_SOURCE_DIR}/../alpha" CACHE PATH "The engine's source tree")
 add_subdirectory("${ALPHAENGINE_DIR}" alpha)
 
 # The player runs the project.json beside it, which the game's cook writes;
