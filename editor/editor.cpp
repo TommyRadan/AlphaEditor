@@ -170,7 +170,13 @@ namespace editor
             return false;
         }
 
-        m_overlay = m_context->create_overlay_renderer();
+        // The editor's ImGui context and allocator, which the renderer makes current in the engine's own ImGui
+        // when the engine is a shared library with a copy of ImGui apart from the editor's.
+        rendering_engine::gpu::overlay_context imgui_context{};
+        imgui_context.imgui_context = ImGui::GetCurrentContext();
+        ImGui::GetAllocatorFunctions(
+            &imgui_context.alloc_func, &imgui_context.free_func, &imgui_context.allocator_user_data);
+        m_overlay = m_context->create_overlay_renderer(imgui_context);
         if (m_overlay == nullptr)
         {
             LOG_ERR("editor: the GPU device has no overlay renderer for ImGui");
