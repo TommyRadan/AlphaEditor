@@ -136,9 +136,7 @@ add_custom_command(TARGET AlphaEditor POST_BUILD
 # editor's configuration, with the editor's compilers and options; its
 # package (the executable and the files it loads) is installed into
 # player/ beside the editor, where the Build window copies it from. Its
-# fetched dependencies go to its own build tree. The player has no code of
-# its own, so the editor's warnings-as-errors are not handed on: the
-# engine's code is held to them by the engine's own build.
+# fetched dependencies go to its own build tree.
 if(ALPHAEDITOR_BUILD_PLAYER)
     include(ExternalProject)
     set(alpha_player_arguments
@@ -147,7 +145,7 @@ if(ALPHAEDITOR_BUILD_PLAYER)
         -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
         -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
     foreach(variable IN ITEMS CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER CMAKE_CXX_FLAGS
-            CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_DISABLE_PRECOMPILE_HEADERS)
+            CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_DISABLE_PRECOMPILE_HEADERS ALPHAENGINE_WARNINGS_AS_ERRORS)
         if(DEFINED ${variable})
             list(APPEND alpha_player_arguments "-D${variable}=${${variable}}")
         endif()
