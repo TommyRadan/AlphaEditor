@@ -141,6 +141,13 @@ TEST_CASE("rebuild plan: the newest library the build wrote is put over the load
     std::string error;
     REQUIRE_MESSAGE(editor::install_library(build, loaded, error), error);
     CHECK(tests::read_file(loaded) == "fresh");
+    // Replaced by a rename: nothing but the library is left beside it.
+    std::vector<fs::path> beside;
+    for (const fs::directory_entry& entry : fs::directory_iterator{loaded.parent_path()})
+    {
+        beside.push_back(entry.path().filename());
+    }
+    CHECK(beside == std::vector<fs::path>{file});
 
     CHECK_FALSE(editor::install_library(directory.path() / "empty", loaded, error));
     CHECK(error.find(file) != std::string::npos);

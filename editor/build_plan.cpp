@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <regex>
@@ -145,10 +146,21 @@ namespace editor
             return true;
         }
         fs::create_directories(destination.parent_path(), code);
-        fs::copy_file(*newest, destination, fs::copy_options::overwrite_existing, code);
+        // Written beside the destination under another name, then renamed over it: a watcher of the destination
+        // never sees a library half written, and the rename never writes into a file a process has mapped.
+        const fs::path temporary =
+            destination.parent_path() /
+            (utf8(name) + ".rebuild-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::copy_file(*newest, temporary, fs::copy_options::overwrite_existing, code);
+        if (!code)
+        {
+            fs::rename(temporary, destination, code);
+        }
         if (code)
         {
-            error = "cannot copy " + utf8(*newest) + " to " + utf8(destination) + ": " + code.message();
+            std::error_code ignored;
+            fs::remove(temporary, ignored);
+            error = "cannot put " + utf8(*newest) + " at " + utf8(destination) + ": " + code.message();
             return false;
         }
         return true;
