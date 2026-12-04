@@ -23,12 +23,6 @@
 
 namespace editor
 {
-    /**
-     * @brief The directory the running executable lives in, or an empty path when the platform cannot say: where
-     *        the files installed beside the editor (the cook tool, the prebuilt player, the default project) are.
-     */
-    std::filesystem::path executable_directory();
-
     /** @brief What to run: the program, its arguments (without the program itself) and the working directory. */
     struct process_command
     {
