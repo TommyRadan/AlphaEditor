@@ -204,6 +204,7 @@ namespace editor
                 debug_draw::frustum(world, camera.projection * camera.view, camera_color);
             }
         }
+        draw_irradiance_volumes();
     }
 
     // Draws the debug-draw list's text labels, each anchored where the

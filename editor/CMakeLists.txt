@@ -42,6 +42,9 @@ target_sources(alpha_editor PRIVATE
     import_settings.cpp
     import_settings.hpp
     inspector_panel.cpp
+    lighting_bake_settings.cpp
+    lighting_bake_settings.hpp
+    lighting_panel.cpp
     material_graph_document.cpp
     material_graph_document.hpp
     material_graph_panel.cpp

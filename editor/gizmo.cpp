@@ -17,6 +17,8 @@
 #include <ImGuizmo.h>
 
 #include <cstddef>
+#include <optional>
+#include <typeinfo>
 
 #include <core/math/math.hpp>
 #include <rendering_engine/camera/camera.hpp>
@@ -24,6 +26,7 @@
 #include <rendering_engine/render_world.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <runtime/components/camera_component.hpp>
+#include <runtime/components/irradiance_volume_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -132,10 +135,21 @@ namespace editor
         {
             m_gizmo.operation = ImGuizmo::SCALE;
         }
+        // An irradiance volume's box is sized by its faces: the node moves with the face dragged, so the
+        // opposite face stays where it is.
+        const runtime::node* selected = m_selection.get();
+        if (selected != nullptr && selected->has_component<runtime::irradiance_volume_component>())
+        {
+            if (ImGui::RadioButton("Volume box (B)", m_gizmo.operation == ImGuizmo::BOUNDS))
+            {
+                m_gizmo.operation = ImGuizmo::BOUNDS;
+            }
+        }
 
         // ImGuizmo always manipulates SCALE in local space regardless of
-        // this setting, so the toggle is hidden while it would do nothing.
-        if (m_gizmo.operation != ImGuizmo::SCALE)
+        // this setting, so the toggle is hidden while it would do nothing,
+        // as it is for a volume's box, which is turned with its node.
+        if (m_gizmo.operation != ImGuizmo::SCALE && m_gizmo.operation != ImGuizmo::BOUNDS)
         {
             if (ImGui::RadioButton("Local##gizmo_space", m_gizmo.mode == ImGuizmo::LOCAL))
             {
@@ -185,6 +199,10 @@ namespace editor
         {
             m_gizmo.operation = ImGuizmo::SCALE;
         }
+        else if (ImGui::IsKeyPressed(ImGuiKey_B))
+        {
+            m_gizmo.operation = ImGuizmo::BOUNDS;
+        }
     }
 
     // Translate / rotate / scale gizmo on the Hierarchy's current
@@ -229,6 +247,12 @@ namespace editor
         core::math::mat4 world = node.world_matrix();
         const core::math::mat4 view = rendering_engine::view_matrix_from_world(rig.camera->world_matrix(*rig.owner));
         const core::math::mat4 projection = projection_for_output(*cam, m_engine->renderer->world().drawable_aspect());
+        if (m_gizmo.operation == ImGuizmo::BOUNDS)
+        {
+            // The box mode sizes an irradiance volume; on a node without one it does nothing.
+            draw_volume_gizmo(node, view, projection);
+            return;
+        }
 
         float snap[3] = {m_gizmo.snap_translate, m_gizmo.snap_translate, m_gizmo.snap_translate};
         if (m_gizmo.operation == ImGuizmo::ROTATE)
@@ -260,6 +284,63 @@ namespace editor
         node.transform.set_position(pose.translation);
         node.transform.set_quaternion(pose.rotation);
         node.transform.set_scale(pose.scale);
+    }
+
+    // The box of the selected node's irradiance volume as a unit cube the
+    // gizmo's bounds handles resize: the cube placed by the node's world
+    // matrix (its scale dropped, as the volume drops it) and scaled by the
+    // box's size. A drag changes the cube's scale and centre; the scale is
+    // the box's new size, written to the component's "size" field, and the
+    // centre the node's new place, its parent's world matrix undone. Both
+    // are noted as edits in progress, which become one command once the
+    // drag ends.
+    void editor_layer::draw_volume_gizmo(runtime::node& node,
+                                         const core::math::mat4& view,
+                                         const core::math::mat4& projection)
+    {
+        runtime::irradiance_volume_component* volume = node.get_component<runtime::irradiance_volume_component>();
+        if (volume == nullptr)
+        {
+            return;
+        }
+        const core::math::vec3 size_before = volume->size();
+        core::math::mat4 box = volume_box_matrix(node.world_matrix(), size_before);
+        static constexpr float unit_cube[6] = {-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
+        const float snap[3] = {m_gizmo.snap_translate, m_gizmo.snap_translate, m_gizmo.snap_translate};
+        ImGuizmo::Manipulate(view.data(),
+                             projection.data(),
+                             ImGuizmo::BOUNDS,
+                             ImGuizmo::LOCAL,
+                             box.data(),
+                             nullptr,
+                             nullptr,
+                             unit_cube,
+                             m_gizmo.snap_enabled ? snap : nullptr);
+        if (!ImGuizmo::IsUsing())
+        {
+            return;
+        }
+
+        const volume_box moved = volume_box_from_matrix(box);
+        note_pose_edit(node, pose_of(node));
+        runtime::node* parent = node.parent();
+        core::math::vec3 center = moved.center;
+        if (parent != nullptr)
+        {
+            const core::math::vec4 local =
+                core::math::inverse(parent->world_matrix()) * core::math::vec4{center.x, center.y, center.z, 1.0f};
+            center = core::math::vec3{local.x, local.y, local.z};
+        }
+        node.transform.set_position(center);
+
+        const property_target size_field =
+            property_target::of_component(typeid(runtime::irradiance_volume_component), "size");
+        const std::optional<runtime::field_value> before = read_property(node, size_field);
+        const runtime::field_value after{moved.size};
+        if (before.has_value() && write_property(node, size_field, after))
+        {
+            note_property_edit(node, size_field, *before, after);
+        }
     }
 } // namespace editor
 

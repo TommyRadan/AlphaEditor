@@ -161,6 +161,11 @@ namespace editor
             {
                 m_material_graph_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL").has_value())
+            {
+                m_lighting.rehearsal_frame = 0;
+                m_show.lighting = true;
+            }
             m_show.assets = true;
             // Opened on a project nobody named: the editor starts at the project list as well.
             const runtime::project_source source = m_context->project().source;
@@ -225,6 +230,7 @@ namespace editor
             return;
         }
         m_context->set_quit_guard(nullptr);
+        shutdown_lighting();
 
         // The debug pass stops recording the overlay before its renderer
         // releases its GPU resources, which waits for every frame in
@@ -345,6 +351,8 @@ namespace editor
             rehearse_rebuild();
             rehearse_behavior_tree();
             rehearse_material_graph();
+            rehearse_lighting();
+            step_lighting_bake();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -380,6 +388,7 @@ namespace editor
         {
             draw_projects_window();
             draw_project_settings_window();
+            draw_lighting_window();
         }
         draw_gizmo(dockspace_id);
         if (m_mode == editor_mode::standalone)
