@@ -365,10 +365,15 @@ namespace editor
 
     /**
      * @brief The Behaviour Tree panel: what it shows this frame (the selected
-     *        node's tree) and the Add Key fields.
+     *        node's tree, or a tree asset opened from the Assets panel) and
+     *        the Add Key fields.
      */
     struct behavior_tree_panel_state
     {
+        // The tree asset shown in place of the selection's (a VFS path), and its view; empty to follow the
+        // selection.
+        std::string asset_path;
+        behavior_tree_view asset_view;
         // The selected node and the view of its tree this frame, read from its instance; has_view is false
         // when the selection carries no behaviour tree.
         runtime::node_handle node;
@@ -377,8 +382,10 @@ namespace editor
         // The key typed for a new blackboard entry, and its kind as an index into the editable kinds.
         std::array<char, 64> new_key{};
         int new_kind{0};
-        // Why adding a key failed.
+        // Why opening a tree file or adding a key failed.
         std::string message;
+        // Brings the panel to the front the next time it is drawn (its tab, when docked).
+        bool focus{false};
     };
 
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
@@ -666,6 +673,9 @@ namespace editor
         void draw_behavior_tree_window();
         // Reads the selected node's tree into the panel's view, from its instance.
         void update_behavior_tree_view();
+        // Shows the tree file @p path (a VFS path) in the panel, without an instance, until the panel follows
+        // the selection again.
+        void open_behavior_tree_asset(const std::string& path);
         // The tree view: a row per node, coloured by its last status, the active path highlighted.
         void draw_behavior_tree_rows(const behavior_tree_view& view);
         void draw_behavior_tree_row(const behavior_tree_view& view, std::size_t row);

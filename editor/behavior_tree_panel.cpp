@@ -6,7 +6,8 @@
  * @brief The Behaviour Tree panel: the selected node's behaviour tree as a
  *        tree view, each node coloured by its last status with the active
  *        path highlighted while the game runs, and its blackboard, edited
- *        while the game runs. The view it draws is built by
+ *        while the game runs; or a tree asset opened from the Assets panel,
+ *        its structure without an instance. The view it draws is built by
  *        behavior_tree_view.hpp.
  */
 
@@ -17,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -116,6 +118,24 @@ namespace editor
             return false;
         }
     } // namespace
+
+    void editor_layer::open_behavior_tree_asset(const std::string& path)
+    {
+        behavior_tree_panel_state& state = m_behavior_tree;
+        std::string error;
+        if (std::optional<assets::behavior_tree> tree = read_behavior_tree(path, error))
+        {
+            state.asset_path = path;
+            state.asset_view = make_view(*tree);
+            state.message.clear();
+        }
+        else
+        {
+            state.message = error;
+        }
+        m_show.behavior_tree = true;
+        state.focus = true;
+    }
 
     void editor_layer::update_behavior_tree_view()
     {
@@ -326,15 +346,37 @@ namespace editor
         behavior_tree_panel_state& state = m_behavior_tree;
 
         ImGui::SetNextWindowSize(ImVec2{680.0f, 600.0f}, ImGuiCond_FirstUseEver);
+        if (state.focus)
+        {
+            ImGui::SetNextWindowFocus();
+            state.focus = false;
+        }
         if (!ImGui::Begin("Behaviour Tree###Behaviour Tree", &m_show.behavior_tree))
         {
             ImGui::End();
             return;
         }
 
-        if (runtime::node* node = state.node.get(); !state.has_view || tree_component(node) == nullptr)
+        if (!state.asset_path.empty())
         {
-            ImGui::TextWrapped("Select a node with a behaviour tree.");
+            ImGui::Text("Asset %s", state.asset_path.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Follow the selection"))
+            {
+                state.asset_path.clear();
+                state.asset_view = behavior_tree_view{};
+            }
+            ImGui::TextDisabled("No running instance: the tree as its file describes it.");
+            if (!state.asset_path.empty())
+            {
+                draw_behavior_tree_rows(state.asset_view);
+                draw_behavior_tree_blackboard(state.asset_view, nullptr);
+            }
+        }
+        else if (runtime::node* node = state.node.get(); !state.has_view || tree_component(node) == nullptr)
+        {
+            ImGui::TextWrapped(
+                "Select a node with a behaviour tree, or open a .btree.json file from the Assets panel.");
             const std::vector<runtime::node_handle> nodes = behavior_tree_nodes(*m_engine->scenes);
             if (!nodes.empty())
             {
