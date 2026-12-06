@@ -488,6 +488,24 @@ jobs:
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-editor-assets.log
 
+      # The Material Graph panel: the editor builds the standard material
+      # as a graph from an empty one, previews it beside a standard
+      # material, edits a default and undoes it (its template registered
+      # again in place each time), compares the two pictures and saves the
+      # graph, which the engine loads, with synchronization validation.
+      - name: Smoke run (editor, material graph)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          graph="${RUNNER_TEMP}/rehearsal.matgraph.json"
+          ALPHAENGINE_EDITOR_MATERIAL_GRAPH_REHEARSAL="${graph}" VK_LAYER_ENABLES=${SYNC_VALIDATION} \
+            xvfb-run -a ./Binaries/AlphaEditor --width 640 --height 360 --frames 900 --fail-on-error \
+            2>&1 | tee smoke-editor-material-graph.log
+          grep -q "material graph rehearsal: saved .*, which the engine loads" smoke-editor-material-graph.log
+          grep -q "the saved graph generates the shader of the engine's standard material graph" \
+            smoke-editor-material-graph.log
+          test -f "${graph}"
+
       # The game with the editor's debug overlay drawn over it.
       - name: Smoke run (overlay)
         timeout-minutes: 8
