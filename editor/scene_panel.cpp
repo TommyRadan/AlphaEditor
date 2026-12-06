@@ -40,6 +40,7 @@ namespace editor
         uint32_t directional = 0;
         uint32_t point = 0;
         uint32_t spot = 0;
+        uint32_t area = 0;
         const rendering_engine::render_world& world = m_engine->renderer->world();
         for (const rendering_engine::light_proxy_handle handle : world.enabled_lights())
         {
@@ -61,6 +62,11 @@ namespace editor
                 break;
             case rendering_engine::light_type::spot:
                 ++spot;
+                break;
+            case rendering_engine::light_type::rect:
+            case rendering_engine::light_type::disc:
+            case rendering_engine::light_type::tube:
+                ++area;
                 break;
             }
         }
@@ -101,6 +107,7 @@ namespace editor
             ImGui::Text("Directional: %u", directional);
             ImGui::Text("Point: %u", point);
             ImGui::Text("Spot: %u", spot);
+            ImGui::Text("Area (rect, disc, tube): %u", area);
             ImGui::Text("Point and spot shaded: %u (culled %u, over budget %u)",
                         stats.local_lights,
                         stats.local_lights_culled,
