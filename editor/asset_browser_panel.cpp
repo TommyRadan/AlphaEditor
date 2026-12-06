@@ -359,6 +359,10 @@ namespace editor
         {
             open_ui_document(entry.path);
         }
+        if (entry.importer == "material_graph" && ImGui::MenuItem("Open in the Material Graph editor"))
+        {
+            open_material_graph(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -413,6 +417,10 @@ namespace editor
                 else if (entry.importer == "ui")
                 {
                     open_ui_document(entry.path);
+                }
+                else if (entry.importer == "material_graph")
+                {
+                    open_material_graph(entry.path);
                 }
             }
         }

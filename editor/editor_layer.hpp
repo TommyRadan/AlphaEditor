@@ -38,6 +38,7 @@
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
+#include <editor/material_graph_document.hpp>
 #include <editor/play_session.hpp>
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
@@ -51,6 +52,8 @@
 
 namespace rendering_engine
 {
+    struct material;
+    struct material_template;
     class render_texture;
     struct gltf_asset;
     struct gltf_model;
@@ -293,6 +296,76 @@ namespace editor
         std::string message;
     };
 
+    /**
+     * @brief The live preview of the material graph being edited: the graph
+     *        written, renamed, to a file of a directory the editor mounts over
+     *        the content, registered with the material library, and drawn on
+     *        a sphere by a camera of the editor's scene into a render texture;
+     *        beside it, on request, a standard material of the graph's
+     *        defaults drawn the same way.
+     *
+     * Each edit that generates is written over the file, so the shader
+     * library's hot reload reloads the graph's shaders, and an edit of its
+     * declarations registers its template again in place: the sphere's
+     * material keeps drawing through it.
+     */
+    struct material_graph_preview
+    {
+        // The directory mounted over the content, empty until the first write.
+        std::filesystem::path directory;
+        // The document's revision last written, and when the document last changed.
+        std::size_t written_revision{0};
+        bool written{false};
+        // The template the preview file registered, and the sphere's material.
+        std::shared_ptr<rendering_engine::material_template> graph;
+        std::shared_ptr<rendering_engine::material> material;
+        // The standard material drawn beside it, and whether it is shown.
+        std::shared_ptr<rendering_engine::material> reference;
+        bool compare{false};
+        // The stages: the graph's sphere, its camera and its light; the reference's.
+        runtime::node_handle stage;
+        runtime::node_handle reference_stage;
+        std::shared_ptr<rendering_engine::render_texture> target;
+        std::shared_ptr<rendering_engine::render_texture> reference_target;
+        // Why the preview cannot show the graph, or empty.
+        std::string problem;
+    };
+
+    /** @brief The Material Graph panel: the graph it edits, its field buffers, the canvas's state and the preview. */
+    struct material_graph_state
+    {
+        material_graph_document document;
+        // The file Open and Save As use, as typed (a path under the content root, or an absolute one).
+        std::array<char, 512> path{};
+        // The selected node's id and the graph's name, as typed, and the node they were filled from.
+        std::array<char, 64> node_id{};
+        std::array<char, 64> name{};
+        std::string fields_for;
+        std::size_t fields_revision{0};
+        // The canvas's scroll, in canvas points.
+        core::math::vec2 scroll{40.0f, 40.0f};
+        // A node dragged on the canvas, and the place it started from.
+        std::string dragging;
+        core::math::vec2 drag_origin{0.0f, 0.0f};
+        // A connection being drawn from a node's output to an input, or from an input back to an output.
+        std::string link_from;
+        std::string link_to;
+        std::string link_input;
+        // The generator's verdict on the revision checked last.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        material_graph_diagnostic diagnostic;
+        bool valid{false};
+        material_graph_preview preview;
+        // Where the canvas's add menu puts the node it adds, in canvas points.
+        core::math::vec2 add_at{0.0f, 0.0f};
+        // The rehearsal's step, the frames it waited for the preview and the frames the preview has settled.
+        int rehearsal_phase{0};
+        int rehearsal_waited{0};
+        int rehearsal_settling{0};
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
     struct projects_window_state
     {
@@ -382,6 +455,7 @@ namespace editor
         bool memory{true};
         bool assets{false};
         bool ui_designer{false};
+        bool material_graph{false};
         bool build{false};
         bool projects{false};
         bool project_settings{false};
@@ -652,6 +726,29 @@ namespace editor
         void draw_ui_designer_inspector();
         void draw_ui_designer_styles();
 
+        // -- Material Graph panel (material_graph_panel.cpp) ----------------
+
+        void draw_material_graph_window();
+        // Opens the material graph @p path (a VFS path) in the Material Graph panel and shows it.
+        void open_material_graph(const std::string& path);
+        // The panel's parts: its toolbar, the node canvas, the selected node's fields and the preview.
+        void draw_material_graph_toolbar();
+        void draw_material_graph_canvas();
+        void draw_material_graph_inspector();
+        void draw_material_graph_preview();
+        // Checks the graph again when it changed since it was last checked.
+        void check_material_graph();
+        // Writes the graph for the preview when it changed and generates, registers it, and builds and keeps the
+        // preview's stages, while the panel is shown; releases them once it is not.
+        void update_material_graph_preview();
+        // Destroys the preview's stages and drops its materials.
+        void release_material_graph_preview();
+        // With ALPHAENGINE_EDITOR_MATERIAL_GRAPH_REHEARSAL set to a file, builds the standard material as a graph
+        // from an empty one, previews it beside a standard material, edits a default and back, compares the two
+        // pictures, and saves the graph to the file, logging an error at any step that fails, so a headless run
+        // builds, previews and saves a graph.
+        void rehearse_material_graph();
+
         // -- Play mode (play.cpp) -------------------------------------------
 
         // Play / Stop, Pause / Resume and Step, in the main menu bar.
@@ -798,6 +895,9 @@ namespace editor
         // renderer keeps registered (and drops the rest) once they are built.
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
+        material_graph_state m_material_graph;
+        // Frames the material graph rehearsal has counted; -1 when it is off.
+        int m_material_graph_rehearsal_frame{-1};
         build_window_state m_build;
         rebuild_state m_rebuild;
         // Frames the rebuild rehearsal has counted; -1 when it is off.
