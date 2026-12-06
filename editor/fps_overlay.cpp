@@ -77,6 +77,10 @@ namespace editor
         ImGui::MenuItem("Behaviour Tree", nullptr, &m_show.behavior_tree);
         ImGui::MenuItem("Material Graph", nullptr, &m_show.material_graph);
         ImGui::MenuItem("Build", nullptr, &m_show.build);
+        if (m_mode == editor_mode::standalone)
+        {
+            ImGui::MenuItem("Lighting", nullptr, &m_show.lighting);
+        }
         ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
         ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);
         ImGui::MenuItem("Profiler", nullptr, &m_show.profiler);

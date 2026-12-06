@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <imgui.h>
 #include <ImGuizmo.h>
@@ -81,6 +82,8 @@ namespace editor
         {
             return;
         }
+        // Edits that end together (a volume's box dragged by the gizmo moves its node and sizes it) undo as one.
+        std::vector<std::unique_ptr<command>> parts;
         if (m_edits.pose.has_value())
         {
             if (runtime::node* node = m_edits.pose->node.get(); node != nullptr)
@@ -88,7 +91,7 @@ namespace editor
                 const core::math::trs after = pose_of(*node);
                 if (!same_pose(after, m_edits.pose->before))
                 {
-                    m_edits.history.record(make_pose_command(*node, m_edits.pose->before, after));
+                    parts.push_back(make_pose_command(*node, m_edits.pose->before, after));
                 }
             }
             m_edits.pose.reset();
@@ -97,11 +100,20 @@ namespace editor
         {
             if (runtime::node* node = pending.node.get(); node != nullptr)
             {
-                m_edits.history.record(make_property_command(
+                parts.push_back(make_property_command(
                     *node, std::move(pending.target), std::move(pending.before), std::move(pending.after)));
             }
         }
         m_edits.properties.clear();
+        if (parts.size() == 1)
+        {
+            m_edits.history.record(std::move(parts.front()));
+        }
+        else if (!parts.empty())
+        {
+            std::string label = parts.back()->label();
+            m_edits.history.record(make_compound_command(std::move(label), std::move(parts)));
+        }
     }
 
     void editor_layer::execute(std::unique_ptr<command> edit)
