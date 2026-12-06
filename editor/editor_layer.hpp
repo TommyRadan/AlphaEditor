@@ -35,6 +35,7 @@
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
 #include <editor/asset_catalog.hpp>
+#include <editor/behavior_tree_view.hpp>
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
@@ -362,6 +363,24 @@ namespace editor
         std::string status;
     };
 
+    /**
+     * @brief The Behaviour Tree panel: what it shows this frame (the selected
+     *        node's tree) and the Add Key fields.
+     */
+    struct behavior_tree_panel_state
+    {
+        // The selected node and the view of its tree this frame, read from its instance; has_view is false
+        // when the selection carries no behaviour tree.
+        runtime::node_handle node;
+        behavior_tree_view view;
+        bool has_view{false};
+        // The key typed for a new blackboard entry, and its kind as an index into the editable kinds.
+        std::array<char, 64> new_key{};
+        int new_kind{0};
+        // Why adding a key failed.
+        std::string message;
+    };
+
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
     const std::vector<std::string>& launch_arguments();
 
@@ -382,6 +401,7 @@ namespace editor
         bool memory{true};
         bool assets{false};
         bool ui_designer{false};
+        bool behavior_tree{false};
         bool build{false};
         bool projects{false};
         bool project_settings{false};
@@ -641,6 +661,17 @@ namespace editor
         // the build fails, so a headless run builds and packages the game.
         void rehearse_build();
 
+        // -- Behaviour Tree panel (behavior_tree_panel.cpp) ------------------
+
+        void draw_behavior_tree_window();
+        // Reads the selected node's tree into the panel's view, from its instance.
+        void update_behavior_tree_view();
+        // The tree view: a row per node, coloured by its last status, the active path highlighted.
+        void draw_behavior_tree_rows(const behavior_tree_view& view);
+        void draw_behavior_tree_row(const behavior_tree_view& view, std::size_t row);
+        // The blackboard's keys and values, edited in @p board when non-null (while the game runs).
+        void draw_behavior_tree_blackboard(const behavior_tree_view& view, runtime::ai::blackboard* board);
+
         // ui_designer_panel.cpp
         void draw_ui_designer_window();
         // Opens the UI document @p path (a VFS path) in the UI Designer and shows it.
@@ -798,6 +829,7 @@ namespace editor
         // renderer keeps registered (and drops the rest) once they are built.
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
+        behavior_tree_panel_state m_behavior_tree;
         build_window_state m_build;
         rebuild_state m_rebuild;
         // Frames the rebuild rehearsal has counted; -1 when it is off.
