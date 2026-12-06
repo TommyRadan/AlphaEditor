@@ -488,6 +488,29 @@ jobs:
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-editor-assets.log
 
+      # The Lighting panel on a copy of the engine's window-lit room
+      # (alpha/tests/fixtures/baked_room): the editor starts a bake and
+      # cancels it partway, checking that nothing was written, then rebakes
+      # the room in place, with synchronization validation. The sun reaches
+      # only the floor through the window, so check_room.py fails unless the
+      # far wall and the sphere, lit by the bake alone, are brighter in the
+      # frame after the bake than in the room's unbaked frame.
+      - name: Smoke run (editor, lighting)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          rm -rf baked-room
+          cp -r alpha/tests/fixtures/baked_room baked-room
+          xvfb-run -a ./Binaries/AlphaEditor --project baked-room \
+            --width 640 --height 360 --frames 60 --frame-time 0.0166667 --fail-on-error \
+            --screenshot room-unbaked.png 2>&1 | tee smoke-editor-room.log
+          ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL=1 VK_LAYER_ENABLES=${SYNC_VALIDATION} xvfb-run -a \
+            ./Binaries/AlphaEditor --project baked-room \
+            --width 640 --height 360 --frames 400 --frame-time 0.0166667 --fail-on-error \
+            --screenshot room-baked.png 2>&1 | tee smoke-editor-lighting.log
+          grep -q "lighting rehearsal: rebaked" smoke-editor-lighting.log
+          python3 alpha/tests/fixtures/baked_room/check_room.py room-unbaked.png room-baked.png
+
       # The game with the editor's debug overlay drawn over it.
       - name: Smoke run (overlay)
         timeout-minutes: 8

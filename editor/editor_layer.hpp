@@ -16,6 +16,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -39,6 +40,7 @@
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/editor_camera.hpp>
+#include <editor/lighting_bake_settings.hpp>
 #include <editor/play_session.hpp>
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
@@ -393,6 +395,38 @@ namespace editor
         behavior_tree_view logged;
     };
 
+    /**
+     * @brief The Lighting panel: the bake's settings, the bake running (a
+     *        step each frame), how the last one ended, the volumes' drawing,
+     *        and the rehearsal's progress.
+     */
+    struct lighting_panel_state
+    {
+        lighting_bake_settings settings;
+        // The scene the next bake bakes, by its file under the content root; empty for the active scene.
+        std::string scene_file;
+        // The bake running, the scene it bakes (by its file) and when it started; null when none runs.
+        std::unique_ptr<runtime::lighting_bake_job> job;
+        std::string baking_file;
+        std::chrono::steady_clock::time_point started;
+        // How the last bake ended, and whether it failed.
+        std::string status;
+        bool failed{false};
+        // Draws every irradiance volume's box, and the probes of the selected one (of every one with
+        // all_probes).
+        bool show_volumes{true};
+        bool all_probes{false};
+        // Frames the lighting rehearsal has counted, -1 when it is off; its stage, and the scene file and the
+        // output directory's files as they stood before the bake it cancels, then after the bake it ran.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        std::string rehearsal_scene_text;
+        std::vector<std::string> rehearsal_output;
+        // The meshes the full bake lit, and the copy of one the rehearsal destroys under the next bake.
+        std::size_t rehearsal_lit{0};
+        runtime::node_handle rehearsal_copy;
+    };
+
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
     const std::vector<std::string>& launch_arguments();
 
@@ -417,6 +451,7 @@ namespace editor
         bool build{false};
         bool projects{false};
         bool project_settings{false};
+        bool lighting{false};
     };
 
     /**
@@ -693,6 +728,32 @@ namespace editor
         // following a tree as it runs.
         void rehearse_behavior_tree();
 
+        // -- Lighting panel (lighting_panel.cpp) -----------------------------
+
+        void draw_lighting_window();
+        // Starts a bake of the scene the panel names with its settings, once every pending asset is loaded;
+        // false, with the reason in the panel's status, when it cannot start.
+        bool start_lighting_bake();
+        // Runs the bake a step, for a share of the frame, and reports how it ended once it has.
+        void step_lighting_bake();
+        // Stops the bake, writing nothing, and drops it: before the scene it bakes may go (an open, a new
+        // scene, Play, a quit).
+        void cancel_lighting_bake(const char* reason);
+        // Cancels the bake as the editor shuts down, and fails a rehearsal the run ended before.
+        void shutdown_lighting();
+        // The scene the next bake bakes: the one the panel names, else the active scene; null when it has no
+        // file to write the bake into.
+        runtime::scene* lighting_bake_scene();
+        // Draws every irradiance volume's box and the probes of the selected one (debug_visuals.cpp's pass).
+        void draw_irradiance_volumes();
+        // The gizmo over the selected node's irradiance volume box: moves the node and sizes the box.
+        void draw_volume_gizmo(runtime::node& node, const core::math::mat4& view, const core::math::mat4& projection);
+        // With ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL set, starts a bake of the active scene on a fixed frame and
+        // cancels it partway, checks that nothing was written, then bakes it to the end and checks that its
+        // meshes and volumes took the new lighting in place, logging each step, so a headless run rebakes a
+        // level from the editor.
+        void rehearse_lighting();
+
         // ui_designer_panel.cpp
         void draw_ui_designer_window();
         // Opens the UI document @p path (a VFS path) in the UI Designer and shows it.
@@ -851,6 +912,7 @@ namespace editor
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
         behavior_tree_panel_state m_behavior_tree;
+        lighting_panel_state m_lighting;
         build_window_state m_build;
         rebuild_state m_rebuild;
         // Frames the rebuild rehearsal has counted; -1 when it is off.

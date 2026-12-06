@@ -160,4 +160,11 @@ namespace editor
         std::uint64_t m_base_state{0};
         std::uint64_t m_saved_state{0};
     };
+
+    /**
+     * @brief The commands @p parts as one, labelled @p label: applied in
+     *        order, reverted in reverse, and destroyed latest first, as the
+     *        history drops commands.
+     */
+    std::unique_ptr<command> make_compound_command(std::string label, std::vector<std::unique_ptr<command>> parts);
 } // namespace editor

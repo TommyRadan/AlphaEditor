@@ -252,6 +252,8 @@ fi
 # The executable a smoke run starts: AlphaEditor, or AlphaOverlay for the game with the debug overlay
 # (smoke_binary=AlphaOverlay smoke ...).
 smoke_binary=AlphaEditor
+# Options a smoke run adds to the executable's (a project elsewhere, a screenshot), as an array set before the call.
+smoke_options=()
 smoke() { # name log frames [project name] -- [extra env...]
     local name=$1 log=$2 run_frames=$3 project_args=()
     shift 3
@@ -263,7 +265,7 @@ smoke() { # name log frames [project name] -- [extra env...]
     if env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation "$@" \
         VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
         ALPHAENGINE_GRAPHICS_BACKEND=vulkan SDL_AUDIO_DRIVER=dummy \
-        xvfb-run -a "./Binaries/$smoke_binary" "${project_args[@]}" --width 640 --height 360 --frames "$run_frames" \
+        xvfb-run -a "./Binaries/$smoke_binary" "${project_args[@]}" "${smoke_options[@]}" --width 640 --height 360 --frames "$run_frames" \
         --fail-on-error > "$log" 2>&1; then
         record "$name" pass "$run_frames frames"
     else
@@ -287,6 +289,26 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     # model in the scene and undoes it, with synchronization validation.
     smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$project_frames" -- \
         "$sync_validation" ALPHAENGINE_EDITOR_ASSET_REHEARSAL=1
+    # The Lighting panel on a copy of the engine's window-lit room: the editor cancels a bake partway, then rebakes
+    # the room in place, with synchronization validation; check_room.py holds the far wall and the sphere, lit by
+    # the bake alone, to being brighter than before it.
+    room="$log_dir/baked-room"
+    rm -rf "$room"
+    cp -r alpha/tests/fixtures/baked_room "$room"
+    smoke_options=(--project "$room" --frame-time 0.0166667 --screenshot "$log_dir/room-unbaked.png")
+    smoke "smoke editor room" "$log_dir/smoke-editor-room.log" 60 --
+    smoke_options=(--project "$room" --frame-time 0.0166667 --screenshot "$log_dir/room-baked.png")
+    smoke "smoke editor lighting" "$log_dir/smoke-editor-lighting.log" 400 -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL=1
+    smoke_options=()
+    if grep -q "lighting rehearsal: rebaked" "$log_dir/smoke-editor-lighting.log" &&
+        python3 alpha/tests/fixtures/baked_room/check_room.py "$log_dir/room-unbaked.png" "$log_dir/room-baked.png" \
+            > "$log_dir/check-room.log" 2>&1; then
+        record "editor rebakes the room" pass "$(tr '\n' ' ' < "$log_dir/check-room.log")"
+    else
+        cat "$log_dir/check-room.log" 2>/dev/null
+        record "editor rebakes the room" FAIL "see ${log_dir#"$repo_root"/}/smoke-editor-lighting.log"
+    fi
     # The game with the editor's debug overlay drawn over it, on the default project.
     smoke_binary=AlphaOverlay smoke "smoke overlay" "$log_dir/smoke-overlay.log" "$project_frames" --
     for project in "${other_projects[@]}"; do

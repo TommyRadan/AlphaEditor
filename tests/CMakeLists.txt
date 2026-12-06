@@ -17,6 +17,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
     editor/import_settings_tests.cpp
+    editor/lighting_bake_settings_tests.cpp
     editor/play_session_tests.cpp
     editor/prefab_edits_tests.cpp
     editor/process_tests.cpp
