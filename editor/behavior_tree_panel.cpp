@@ -25,6 +25,8 @@
 
 #include <imgui.h>
 
+#include <assets/asset_database.hpp>
+#include <core/log.hpp>
 #include <core/math/vec3.hpp>
 #include <runtime/ai/behavior_tree.hpp>
 #include <runtime/ai/blackboard.hpp>
@@ -149,6 +151,62 @@ namespace editor
             return;
         }
         state.view = make_view(*component->instance());
+
+        if (state.rehearsal_frame >= 0 && playing())
+        {
+            if (state.logged_node != state.node)
+            {
+                LOG_INF("editor: behaviour tree rehearsal: following '%s'", name_of(*node));
+                state.logged_node = state.node;
+                state.logged = behavior_tree_view{};
+            }
+            for (const std::string& line : describe_changes(state.logged, state.view))
+            {
+                LOG_INF("editor: behaviour tree rehearsal: %s: %s", name_of(*node), line.c_str());
+            }
+            state.logged = state.view;
+        }
+    }
+
+    void editor_layer::rehearse_behavior_tree()
+    {
+        behavior_tree_panel_state& state = m_behavior_tree;
+        if (state.rehearsal_frame < 0)
+        {
+            return;
+        }
+        ++state.rehearsal_frame;
+        if (state.rehearsal_frame == 10)
+        {
+            // A tree file first, as the Assets panel opens one: its structure, without an instance.
+            for (const assets::asset_record& record : m_context->asset_database().records())
+            {
+                if (record.importer == "behavior_tree")
+                {
+                    open_behavior_tree_asset(record.path);
+                    LOG_INF("editor: behaviour tree rehearsal: opened %s: %zu nodes",
+                            record.path.c_str(),
+                            state.asset_view.rows.size());
+                    break;
+                }
+            }
+        }
+        if (state.rehearsal_frame == 30)
+        {
+            LOG_INF("editor: behaviour tree rehearsal: Play");
+            state.asset_path.clear();
+            m_show.behavior_tree = true;
+            state.focus = true;
+            start_play();
+        }
+        if (state.rehearsal_frame > 30 && playing() && m_selection.get() == nullptr)
+        {
+            const std::vector<runtime::node_handle> nodes = behavior_tree_nodes(*m_engine->scenes);
+            if (!nodes.empty())
+            {
+                m_selection = nodes.front();
+            }
+        }
     }
 
     void editor_layer::draw_behavior_tree_row(const behavior_tree_view& view, std::size_t index)
@@ -341,7 +399,7 @@ namespace editor
         {
             return;
         }
-        // Read every frame the panel is open, docked behind another tab or not.
+        // Read every frame the panel is open, docked behind another tab or not, so what it logs follows the tree.
         update_behavior_tree_view();
         behavior_tree_panel_state& state = m_behavior_tree;
 
