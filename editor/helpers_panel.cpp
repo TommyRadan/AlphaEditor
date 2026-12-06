@@ -4,8 +4,8 @@
 /**
  * @file helpers_panel.cpp
  * @brief The Helpers panel: a toggle for the ground grid, for each of
- *        the editor's debug visualisations and for the light cluster heat
- *        map.
+ *        the editor's debug visualisations, for perception's debug drawing
+ *        and for the light cluster heat map.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -19,12 +19,18 @@
 #include <rendering_engine/renderer.hpp>
 #include <runtime/engine.hpp>
 
+#if ALPHA_WITH_PHYSICS
+#include <runtime/ai/perception.hpp>
+#endif
+
 namespace editor
 {
     // One checkbox per visualisation, plus show / hide all shortcuts. The
-    // grid's checkbox is the renderer's grid proxy's visibility; the others
-    // are what draw_debug_visuals records every frame, so a toggle takes
-    // effect on the frame it is flipped in.
+    // grid's checkbox is the renderer's grid proxy's visibility, and the
+    // perception checkbox the perception world's own debug drawing, which a
+    // game's script may switch as well; the others are what
+    // draw_debug_visuals records every frame, so a toggle takes effect on
+    // the frame it is flipped in.
     void editor_layer::draw_helpers_window()
     {
         if (!m_show.helpers)
@@ -33,16 +39,25 @@ namespace editor
         }
 
         rendering_engine::debug_draw::infinite_grid* grid = m_engine->renderer->editor_grid();
+#if ALPHA_WITH_PHYSICS
+        runtime::ai::perception_world* perception = m_engine->perception.get();
+#endif
 
         ImGui::SetNextWindowSize(ImVec2{260.0f, 0.0f}, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Helpers", &m_show.helpers))
         {
-            const auto set_all = [this, grid](bool shown)
+            const auto set_all = [&](bool shown)
             {
                 if (grid != nullptr)
                 {
                     grid->set_visible(shown);
                 }
+#if ALPHA_WITH_PHYSICS
+                if (perception != nullptr)
+                {
+                    perception->set_debug_draw(shown);
+                }
+#endif
                 m_visuals.axes = shown;
                 m_visuals.physics = shown;
                 m_visuals.lights = shown;
@@ -73,6 +88,21 @@ namespace editor
 #endif
             ImGui::Checkbox("Lights", &m_visuals.lights);
             ImGui::Checkbox("Cameras", &m_visuals.cameras);
+#if ALPHA_WITH_PHYSICS
+            if (perception != nullptr)
+            {
+                bool drawn = perception->debug_draw();
+                if (ImGui::Checkbox("Perception", &drawn))
+                {
+                    perception->set_debug_draw(drawn);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("Each seer's cone of view (green while it sees a target), its hearing range and "
+                                      "its lines of sight to what it sees, drawn while the game runs");
+                }
+            }
+#endif
 
             // A view of the renderer's rather than a gizmo, so the show /
             // hide shortcuts above leave it alone.
