@@ -30,6 +30,7 @@ namespace editor
             return;
         }
         commit_edits(true);
+        cancel_lighting_bake("Play started");
         m_selection.reset();
         if (!m_play.start(*m_engine->scenes, m_scene_view.scene))
         {

@@ -193,3 +193,25 @@ TEST_CASE("command stack: the dirty state follows the saved state through undo a
     history.mark_saved();
     CHECK_FALSE(history.is_dirty());
 }
+
+TEST_CASE("command stack: a compound command applies its parts in order, reverts them in reverse and drops the latest "
+          "first")
+{
+    int total = 0;
+    std::vector<int> destroyed;
+    {
+        editor::command_stack history;
+        std::vector<std::unique_ptr<editor::command>> parts;
+        parts.push_back(std::make_unique<add_command>(total, 1, &destroyed));
+        parts.push_back(std::make_unique<add_command>(total, 10, &destroyed));
+        REQUIRE(history.execute(editor::make_compound_command("Add both", std::move(parts))));
+        CHECK(total == 11);
+        CHECK(history.undo_count() == 1);
+        CHECK(history.undo_label() == "Add both");
+        CHECK(history.undo());
+        CHECK(total == 0);
+        CHECK(history.redo());
+        CHECK(total == 11);
+    }
+    CHECK(destroyed == std::vector<int>{10, 1});
+}

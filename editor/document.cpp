@@ -84,6 +84,10 @@ namespace editor
     {
         using pending_action = document_state::pending_action;
         runtime::scene_manager& scenes = *m_engine->scenes;
+        if (action != pending_action::none)
+        {
+            cancel_lighting_bake("the scenes it bakes are closing");
+        }
         switch (action)
         {
         case pending_action::quit:

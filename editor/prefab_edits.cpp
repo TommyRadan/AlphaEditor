@@ -25,64 +25,6 @@ namespace editor
             return target.name().empty() ? std::string{"node"} : std::string{target.name().view()};
         }
 
-        // Several commands as one: applied in order, reverted in reverse. Its
-        // parts are applied when it is made.
-        class compound_command final : public command
-        {
-        public:
-            compound_command(std::string label, std::vector<std::unique_ptr<command>> parts)
-                : m_label{std::move(label)}, m_parts{std::move(parts)}
-            {
-            }
-
-            ~compound_command() override
-            {
-                // The later parts go first, as the history drops commands.
-                while (!m_parts.empty())
-                {
-                    m_parts.pop_back();
-                }
-            }
-
-            compound_command(const compound_command&) = delete;
-            compound_command& operator=(const compound_command&) = delete;
-            compound_command(compound_command&&) = delete;
-            compound_command& operator=(compound_command&&) = delete;
-
-            std::string label() const override
-            {
-                return m_label;
-            }
-
-            bool apply() override
-            {
-                for (const std::unique_ptr<command>& part : m_parts)
-                {
-                    if (!part->apply())
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-            bool revert() override
-            {
-                for (auto part = m_parts.rbegin(); part != m_parts.rend(); ++part)
-                {
-                    if (!(*part)->revert())
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-        private:
-            std::string m_label;
-            std::vector<std::unique_ptr<command>> m_parts;
-        };
-
         // Puts @p replacement, which stands last under @p original's parent,
         // where @p original stands, and @p original in the trash: the swap
         // as one command, already applied.
@@ -96,7 +38,7 @@ namespace editor
             std::unique_ptr<command> removal = make_delete_command(original, trash);
             removal->apply();
             parts.push_back(std::move(removal));
-            return std::make_unique<compound_command>(std::move(label), std::move(parts));
+            return make_compound_command(std::move(label), std::move(parts));
         }
 
         // Every node of @p root's subtree, @p root first.
