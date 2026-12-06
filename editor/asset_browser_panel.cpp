@@ -366,6 +366,10 @@ namespace editor
         {
             open_behavior_tree_asset(entry.path);
         }
+        if (entry.importer == "material_graph" && ImGui::MenuItem("Open in the Material Graph editor"))
+        {
+            open_material_graph(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -424,6 +428,10 @@ namespace editor
                 else if (entry.importer == "behavior_tree")
                 {
                     open_behavior_tree_asset(entry.path);
+                }
+                else if (entry.importer == "material_graph")
+                {
+                    open_material_graph(entry.path);
                 }
             }
         }

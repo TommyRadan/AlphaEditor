@@ -157,6 +157,10 @@ namespace editor
             {
                 m_behavior_tree.rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_MATERIAL_GRAPH_REHEARSAL").has_value())
+            {
+                m_material_graph_rehearsal_frame = 0;
+            }
             m_show.assets = true;
             // Opened on a project nobody named: the editor starts at the project list as well.
             const runtime::project_source source = m_context->project().source;
@@ -241,6 +245,8 @@ namespace editor
         m_edit_history = command_stack{};
         m_assets = asset_browser_state{};
         release_thumbnails();
+        release_material_graph_preview();
+        m_material_graph = material_graph_state{};
         m_shown_textures.clear();
         LOG_INF("editor: ImGui overlay shut down");
     }
@@ -330,6 +336,7 @@ namespace editor
             draw_main_menu();
             ensure_scene_view();
             update_thumbnails();
+            update_material_graph_preview();
             handle_edit_shortcuts();
             rehearse_play();
             rehearse_assets();
@@ -337,6 +344,7 @@ namespace editor
             rehearse_new_project();
             rehearse_rebuild();
             rehearse_behavior_tree();
+            rehearse_material_graph();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -366,6 +374,7 @@ namespace editor
         draw_asset_browser_window();
         draw_ui_designer_window();
         draw_behavior_tree_window();
+        draw_material_graph_window();
         draw_build_window();
         if (m_mode == editor_mode::standalone)
         {
