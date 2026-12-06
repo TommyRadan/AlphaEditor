@@ -6,8 +6,9 @@
 # pass / fail summary: the SPDX lines, clang-format, the build (with
 # compiler warnings as errors), clang-tidy, the editor's unit tests, and
 # the headless smoke runs of the editor on lavapipe with validation and
-# with synchronization validation, in edit mode, in play mode and in its
-# Assets panel, and of the game with the editor's debug overlay.
+# with synchronization validation, in edit mode, in play mode, in its
+# Assets panel and in its Material Graph panel, and of the game with the
+# editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/main (committed, staged,
@@ -287,6 +288,16 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     # model in the scene and undoes it, with synchronization validation.
     smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$project_frames" -- \
         "$sync_validation" ALPHAENGINE_EDITOR_ASSET_REHEARSAL=1
+    # The Material Graph panel: the editor builds the standard material as a graph from an empty one, previews it
+    # beside a standard material, edits a default and undoes it (its template registered again in place each time),
+    # compares the two pictures and saves the graph, which the engine loads; with synchronization validation.
+    graph_file="$(mktemp -d)/rehearsal.matgraph.json"
+    smoke "smoke editor material graph" "$log_dir/smoke-editor-material-graph.log" 900 -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_MATERIAL_GRAPH_REHEARSAL="$graph_file"
+    if ! grep -q "material graph rehearsal: saved .*, which the engine loads" \
+        "$log_dir/smoke-editor-material-graph.log"; then
+        record "smoke editor material graph saved" FAIL "the rehearsal did not save the graph"
+    fi
     # The game with the editor's debug overlay drawn over it, on the default project.
     smoke_binary=AlphaOverlay smoke "smoke overlay" "$log_dir/smoke-overlay.log" "$project_frames" --
     for project in "${other_projects[@]}"; do
