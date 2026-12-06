@@ -86,6 +86,7 @@ namespace editor
             ImGui::DockBuilderDockWindow("Settings", main_id);
             ImGui::DockBuilderDockWindow("Post", main_id);
             ImGui::DockBuilderDockWindow("Helpers", main_id);
+            ImGui::DockBuilderDockWindow("###Behaviour Tree", main_id);
             ImGui::DockBuilderFinish(dockspace_id);
         }
     } // namespace
@@ -359,6 +360,7 @@ namespace editor
         draw_helpers_window();
         draw_asset_browser_window();
         draw_ui_designer_window();
+        draw_behavior_tree_window();
         draw_build_window();
         if (m_mode == editor_mode::standalone)
         {

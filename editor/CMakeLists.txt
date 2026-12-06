@@ -18,6 +18,7 @@ target_sources(alpha_editor PRIVATE
     asset_files.cpp
     asset_files.hpp
     asset_placement.cpp
+    behavior_tree_panel.cpp
     behavior_tree_view.cpp
     behavior_tree_view.hpp
     build_panel.cpp
