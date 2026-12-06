@@ -12,6 +12,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/asset_catalog_tests.cpp
     editor/asset_files_tests.cpp
     editor/asset_workflow_tests.cpp
+    editor/behavior_tree_view_tests.cpp
     editor/build_plan_tests.cpp
     editor/command_stack_tests.cpp
     editor/editor_camera_tests.cpp
