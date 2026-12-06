@@ -92,6 +92,7 @@ set(alpha_samples_gameplay_sources
     samples/src/custom_material_demo_module.cpp
     samples/src/library.cpp
     samples/src/post_tint_demo_module.cpp
+    samples/src/save_game_demo_module.cpp
 )
 set(alpha_samples_gameplay_features "")
 if("physics" IN_LIST ALPHAENGINE_FEATURES)
