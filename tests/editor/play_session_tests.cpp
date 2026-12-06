@@ -107,6 +107,47 @@ TEST_CASE("play session: the edited scene plays as a copy and comes back untouch
     CHECK(runtime::save_scene(*fixture.level).to_string() == edited);
 }
 
+TEST_CASE("play session: a level the game loads while playing takes the copy's place and goes on stop")
+{
+    play_fixture fixture;
+    const std::string edited = runtime::save_scene(*fixture.level).to_string();
+    editor::play_session session;
+    REQUIRE(session.start(fixture.scenes, fixture.editor_scene));
+
+    // The edited scene and the editor's own are the tool's while the copy
+    // plays; the copy is the game's, with the snapshot as its save baseline.
+    runtime::scene* copy = session.copy_of(fixture.scenes, *fixture.level);
+    REQUIRE(copy != nullptr);
+    CHECK(fixture.scenes.is_tool_scene(*fixture.level));
+    CHECK(fixture.scenes.is_tool_scene(*fixture.editor_scene));
+    CHECK_FALSE(fixture.scenes.is_tool_scene(*copy));
+    CHECK(copy->level_nodes().size() == 1);
+    CHECK(fixture.scenes.find("level") == nullptr);
+
+    // The game loads the level by its name, as a save game's load does, and
+    // another one beside it.
+    runtime::scene& loaded = fixture.scenes.load("level", runtime::load_mode::single);
+    loaded.create_node("loaded crate");
+    fixture.scenes.load("extra", runtime::load_mode::additive);
+    CHECK(&loaded != fixture.level);
+    CHECK(fixture.scenes.find("level (playing)") == nullptr);
+    CHECK(session.copy_of(fixture.scenes, *fixture.level) == nullptr);
+    CHECK(&fixture.scenes.active_scene() == &loaded);
+    CHECK(fixture.scenes.scene_count() == 5);
+    CHECK(runtime::save_scene(*fixture.level).to_string() == edited);
+
+    REQUIRE(session.stop(fixture.scenes));
+    CHECK(fixture.scenes.scene_count() == 3);
+    CHECK(fixture.scenes.find("extra") == nullptr);
+    CHECK(fixture.scenes.find("level") == fixture.level);
+    CHECK(fixture.scenes.find("editor") == fixture.editor_scene);
+    CHECK_FALSE(fixture.scenes.is_tool_scene(*fixture.level));
+    CHECK_FALSE(fixture.scenes.is_tool_scene(*fixture.editor_scene));
+    CHECK(fixture.scenes.is_enabled(*fixture.level));
+    CHECK(&fixture.scenes.active_scene() == fixture.level);
+    CHECK(runtime::save_scene(*fixture.level).to_string() == edited);
+}
+
 TEST_CASE("play session: the persistent scene plays in place and gets its poses back on stop")
 {
     play_fixture fixture;

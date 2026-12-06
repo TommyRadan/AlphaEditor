@@ -10,6 +10,7 @@
 #include <core/log.hpp>
 #include <editor/scene_commands.hpp>
 #include <runtime/node.hpp>
+#include <runtime/save_game.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
@@ -53,15 +54,27 @@ namespace editor
             m_persistent.push_back(persistent_node{node->handle(), pose_of(*node), node->is_active()});
         }
 
-        // Gathered first: loading the copies adds to the scene list.
+        // Gathered first: loading the copies adds to the scene list. Every
+        // scene of the game is held as a tool scene while the copies play,
+        // the editor's own among them; the enabled ones are copied.
         std::vector<runtime::scene*> edited;
+        m_held.clear();
         for (std::size_t i = 0; i < scenes.scene_count(); ++i)
         {
             runtime::scene& scene = scenes.scene_at(i);
-            if (&scene != &persistent && &scene != editor_scene && scenes.is_enabled(scene))
+            if (&scene == &persistent || scenes.is_tool_scene(scene))
+            {
+                continue;
+            }
+            m_held.push_back(&scene);
+            if (&scene != editor_scene && scenes.is_enabled(scene))
             {
                 edited.push_back(&scene);
             }
+        }
+        for (runtime::scene* scene : m_held)
+        {
+            scenes.set_tool_scene(*scene, true);
         }
         m_scenes.clear();
         for (runtime::scene* scene : edited)
@@ -73,6 +86,8 @@ namespace editor
             runtime::scene& copy = scenes.load(copy_name, runtime::load_mode::additive);
             copy.set_source_path(scene->source_path());
             runtime::instantiate(snapshot, copy.root);
+            // What a save game made while playing is a difference against.
+            runtime::mark_save_baseline(copy);
             if (scene == m_active)
             {
                 scenes.set_active_scene(copy);
@@ -91,19 +106,36 @@ namespace editor
         }
         m_playing = false;
 
-        for (const played_scene& played : m_scenes)
+        // The game's scenes go: the copies, and the levels the game loaded
+        // while playing, a save game's among them.
+        runtime::scene& persistent = scenes.persistent_scene();
+        std::vector<runtime::scene*> played;
+        for (std::size_t i = 0; i < scenes.scene_count(); ++i)
         {
-            if (runtime::scene* copy = scenes.find(played.copy); copy != nullptr)
+            runtime::scene& scene = scenes.scene_at(i);
+            if (&scene != &persistent && !scenes.is_tool_scene(scene))
             {
-                scenes.unload(*copy);
+                played.push_back(&scene);
             }
-            scenes.set_enabled(*played.edited, true);
+        }
+        for (runtime::scene* scene : played)
+        {
+            scenes.unload(*scene);
+        }
+        for (runtime::scene* scene : m_held)
+        {
+            scenes.set_tool_scene(*scene, false);
+        }
+        for (const played_scene& copied : m_scenes)
+        {
+            scenes.set_enabled(*copied.edited, true);
         }
         if (m_active != nullptr)
         {
             scenes.set_active_scene(*m_active);
         }
         m_scenes.clear();
+        m_held.clear();
 
         // The persistent scene: the nodes made while playing go, the rest
         // stand where they stood.
@@ -114,7 +146,6 @@ namespace editor
             known.push_back(recorded.node);
         }
         std::sort(known.begin(), known.end(), before);
-        runtime::scene& persistent = scenes.persistent_scene();
         std::vector<runtime::node*> nodes;
         collect(persistent.root, nodes);
         for (runtime::node* node : nodes)

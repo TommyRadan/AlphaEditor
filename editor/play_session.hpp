@@ -34,10 +34,21 @@ namespace editor
      * (@c runtime::save_scene), disables it, and loads the snapshot as a
      * scene of its own (named after it, with @ref copy_suffix), which is
      * what plays: the copy is a separate instance of the scene, so nothing
-     * done while playing reaches the edited scene. The copy of the active
-     * scene becomes the active scene. @ref stop unloads the copies and
-     * enables the edited scenes again, as they were, with the active scene
-     * as it was.
+     * done while playing reaches the edited scene. A copy remembers its
+     * scene's file and what the snapshot gave its nodes
+     * (@c runtime::mark_save_baseline), so a save game made while playing
+     * holds it as a game's own run holds the level. The copy of the active
+     * scene becomes the active scene.
+     *
+     * While playing, the edited scenes and the editor's own scene are tool
+     * scenes (@c runtime::scene_manager::set_tool_scene): the game's single
+     * loads, its lookups by name and its save games pass them by, so a
+     * level the game loads, a save game's among them, replaces the copies
+     * as it replaces a level in the game's own executable. @ref stop
+     * unloads every scene of the game but the persistent one (the copies,
+     * and whatever the game loaded while playing) and makes the edited
+     * scenes the game's again, enabled, as they were, with the active
+     * scene as it was.
      *
      * The persistent scene is not a scene file: the game modules build
      * what it holds in code, which the serializer may not be able to copy,
@@ -90,6 +101,8 @@ namespace editor
 
         bool m_playing{false};
         std::vector<played_scene> m_scenes;
+        // The scenes start made tool scenes, which stop makes the game's again.
+        std::vector<runtime::scene*> m_held;
         std::vector<persistent_node> m_persistent;
         runtime::scene* m_active{nullptr};
     };
