@@ -60,7 +60,7 @@ namespace editor
 
     asset_kind kind_of_importer(std::string_view importer) noexcept
     {
-        static constexpr std::array<std::pair<std::string_view, asset_kind>, 9> kinds = {{
+        static constexpr std::array<std::pair<std::string_view, asset_kind>, 10> kinds = {{
             {"texture", asset_kind::texture},
             {"model", asset_kind::model},
             {"scene", asset_kind::scene},
@@ -70,6 +70,7 @@ namespace editor
             {"audio", asset_kind::audio},
             {"font", asset_kind::font},
             {"shader", asset_kind::shader},
+            {"behavior_tree", asset_kind::behavior_tree},
         }};
         for (const auto& [name, kind] : kinds)
         {
@@ -110,6 +111,8 @@ namespace editor
             return "Fonts";
         case asset_kind::shader:
             return "Shaders";
+        case asset_kind::behavior_tree:
+            return "Behaviour trees";
         case asset_kind::other:
             return "Other files";
         }

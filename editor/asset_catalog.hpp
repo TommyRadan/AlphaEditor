@@ -44,6 +44,7 @@ namespace editor
         audio,
         font,
         shader,
+        behavior_tree,
         // A file no importer claims: shown, never referenced.
         other,
     };

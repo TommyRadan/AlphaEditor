@@ -95,6 +95,8 @@ namespace editor
                 return "FNT";
             case asset_kind::shader:
                 return "SHD";
+            case asset_kind::behavior_tree:
+                return "BT";
             case asset_kind::other:
                 return "...";
             }
@@ -114,6 +116,7 @@ namespace editor
             case asset_kind::scene:
             case asset_kind::prefab:
             case asset_kind::ui:
+            case asset_kind::behavior_tree:
                 return IM_COL32(130, 90, 150, 255);
             case asset_kind::script:
             case asset_kind::shader:
@@ -359,6 +362,10 @@ namespace editor
         {
             open_ui_document(entry.path);
         }
+        if (entry.importer == "behavior_tree" && ImGui::MenuItem("Open in the Behaviour Tree panel"))
+        {
+            open_behavior_tree_asset(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -413,6 +420,10 @@ namespace editor
                 else if (entry.importer == "ui")
                 {
                     open_ui_document(entry.path);
+                }
+                else if (entry.importer == "behavior_tree")
+                {
+                    open_behavior_tree_asset(entry.path);
                 }
             }
         }
