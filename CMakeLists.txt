@@ -269,3 +269,9 @@ if(PROJECT_IS_TOP_LEVEL)
         set_target_properties(alpha_editor_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/Binaries)
     endif()
 endif()
+
+# The two executables share a directory, and each copies the same run-time
+# files beside itself after it links (alpha_add_game()); linked at once,
+# the two copies of a file race, and one can remove it while the other
+# writes it. The overlay links after the editor, so they never overlap.
+add_dependencies(AlphaOverlay AlphaEditor)
