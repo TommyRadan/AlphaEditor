@@ -365,8 +365,8 @@ namespace editor
 
     /**
      * @brief The Behaviour Tree panel: what it shows this frame (the selected
-     *        node's tree, or a tree asset opened from the Assets panel) and
-     *        the Add Key fields.
+     *        node's tree, or a tree asset opened from the Assets panel), the
+     *        Add Key fields, and what the rehearsal last logged.
      */
     struct behavior_tree_panel_state
     {
@@ -386,6 +386,11 @@ namespace editor
         std::string message;
         // Brings the panel to the front the next time it is drawn (its tab, when docked).
         bool focus{false};
+        // Frames the behaviour tree rehearsal has counted, -1 when it is off; the node it last logged and
+        // its view then.
+        int rehearsal_frame{-1};
+        runtime::node_handle logged_node;
+        behavior_tree_view logged;
     };
 
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
@@ -671,7 +676,8 @@ namespace editor
         // -- Behaviour Tree panel (behavior_tree_panel.cpp) ------------------
 
         void draw_behavior_tree_window();
-        // Reads the selected node's tree into the panel's view, from its instance.
+        // Reads the selected node's tree into the panel's view, from its instance, and with the rehearsal on
+        // logs what changed since the last frame.
         void update_behavior_tree_view();
         // Shows the tree file @p path (a VFS path) in the panel, without an instance, until the panel follows
         // the selection again.
@@ -681,6 +687,11 @@ namespace editor
         void draw_behavior_tree_row(const behavior_tree_view& view, std::size_t row);
         // The blackboard's keys and values, edited in @p board when non-null (while the game runs).
         void draw_behavior_tree_blackboard(const behavior_tree_view& view, runtime::ai::blackboard* board);
+        // With ALPHAENGINE_EDITOR_BEHAVIOR_TREE_REHEARSAL set, opens the content's first tree file in the panel,
+        // then presses Play on a fixed frame, selects the first node carrying a behaviour tree and shows its
+        // tree, logging each change of its active path and blackboard, so a headless run shows the panel
+        // following a tree as it runs.
+        void rehearse_behavior_tree();
 
         // ui_designer_panel.cpp
         void draw_ui_designer_window();
