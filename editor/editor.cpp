@@ -169,6 +169,11 @@ namespace editor
             {
                 m_material_graph_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL").has_value())
+            {
+                m_visual_script.rehearsal_frame = 0;
+                m_show.visual_script = true;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL").has_value())
             {
                 m_lighting.rehearsal_frame = 0;
@@ -261,6 +266,11 @@ namespace editor
         release_thumbnails();
         release_material_graph_preview();
         m_material_graph = material_graph_state{};
+        if (m_visual_script.rehearsal_frame >= 0 && m_visual_script.rehearsal_ran.empty())
+        {
+            LOG_ERR("editor: the run ended before the visual script rehearsal saw its graph run a node");
+        }
+        m_visual_script = visual_script_state{};
         m_shown_textures.clear();
         LOG_INF("editor: ImGui overlay shut down");
     }
@@ -359,6 +369,7 @@ namespace editor
             rehearse_rebuild();
             rehearse_behavior_tree();
             rehearse_material_graph();
+            rehearse_visual_script();
             rehearse_lighting();
             step_lighting_bake();
         }
@@ -391,6 +402,7 @@ namespace editor
         draw_ui_designer_window();
         draw_behavior_tree_window();
         draw_material_graph_window();
+        draw_visual_script_window();
         draw_build_window();
         if (m_mode == editor_mode::standalone)
         {

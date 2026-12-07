@@ -29,9 +29,12 @@ target_sources(alpha_editor_tests PRIVATE
     editor/scene_files_tests.cpp
     editor/ui_designer_tests.cpp
     editor/viewport_mapping_tests.cpp
+    editor/visual_script_document_tests.cpp
 )
 
 # The CMake the build ran with: the process and build-plan tests run it
-# (cmake -E) as a child process every platform has.
+# (cmake -E) as a child process every platform has. The engine's and the
+# samples' checkouts, whose graphs some tests read.
 target_compile_definitions(alpha_editor_tests PRIVATE ALPHAEDITOR_TEST_CMAKE="${CMAKE_COMMAND}"
-                                                    ALPHAEDITOR_TEST_ENGINE_DIR="${PROJECT_SOURCE_DIR}/alpha")
+                                                    ALPHAEDITOR_TEST_ENGINE_DIR="${PROJECT_SOURCE_DIR}/alpha"
+                                                    ALPHAEDITOR_TEST_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/samples")

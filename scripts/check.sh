@@ -300,6 +300,14 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         "$log_dir/smoke-editor-material-graph.log"; then
         record "smoke editor material graph saved" FAIL "the rehearsal did not save the graph"
     fi
+    # The Visual Script panel: the editor plays the door-and-switch puzzle, built in visual scripts, follows the
+    # door's graph and logs the nodes it runs, with synchronization validation; the door's graph has to reach its
+    # open door.
+    smoke "smoke editor visual script" "$log_dir/smoke-editor-visual-script.log" 400 door_switch -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL=door
+    if ! grep -q "visual script rehearsal: 'door' ran .*now_open" "$log_dir/smoke-editor-visual-script.log"; then
+        record "smoke editor visual script door" FAIL "the door's graph did not run to its open door"
+    fi
     # The Lighting panel on a copy of the engine's window-lit room: the editor cancels a bake partway, then rebakes
     # the room in place, with synchronization validation; check_room.py holds the far wall and the sphere, lit by
     # the bake alone, to being brighter than before it.

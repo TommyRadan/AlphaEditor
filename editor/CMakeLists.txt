@@ -82,6 +82,9 @@ target_sources(alpha_editor PRIVATE
     ui_designer_panel.cpp
     viewport_mapping.cpp
     viewport_mapping.hpp
+    visual_script_document.cpp
+    visual_script_document.hpp
+    visual_script_panel.cpp
 )
 
 # The editor's runners: the entry points of an executable that adds one

@@ -47,6 +47,7 @@
 #include <editor/scene_commands.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/viewport_mapping.hpp>
+#include <editor/visual_script_document.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
@@ -369,6 +370,52 @@ namespace editor
         std::string message;
     };
 
+    /**
+     * @brief The Visual Script panel: the graph it edits, its field buffers,
+     *        the canvas's state, the running instance it follows while the
+     *        game plays and what the rehearsal has seen.
+     */
+    struct visual_script_state
+    {
+        visual_script_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The selected node's id, as typed, and the node and revision the field buffers were filled from.
+        std::array<char, 64> node_id{};
+        std::string fields_for;
+        std::size_t fields_revision{0};
+        // The variables' names, as typed, by index.
+        std::vector<std::array<char, 64>> variable_names;
+        // The canvas's scroll, in canvas points, and where its add menu puts the node it adds.
+        core::math::vec2 scroll{40.0f, 40.0f};
+        core::math::vec2 add_at{0.0f, 0.0f};
+        // A node dragged on the canvas, and the place it started from.
+        std::string dragging;
+        core::math::vec2 drag_origin{0.0f, 0.0f};
+        // A connection being drawn from a pin: its node, its pin's name and what kind of pin it is.
+        std::string link_node;
+        std::string link_pin;
+        int link_kind{0};
+        // The generator's verdict on the revision checked last.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        visual_script_diagnostic diagnostic;
+        bool valid{false};
+        // Follows the visual script of the node selected in the Hierarchy, reading its instance's record each
+        // frame; the node followed, the record, and when each node of the graph was last seen to run (real time,
+        // in seconds), for the canvas to light it up.
+        bool follow{true};
+        runtime::node_handle followed;
+        bool has_activity{false};
+        visual_script_activity activity;
+        std::unordered_map<std::string, double> lit_at;
+        // Frames the visual script rehearsal has counted, -1 when it is off; its stage, and the nodes it logged.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        std::vector<std::string> rehearsal_ran;
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
     struct projects_window_state
     {
@@ -522,6 +569,7 @@ namespace editor
         bool ui_designer{false};
         bool behavior_tree{false};
         bool material_graph{false};
+        bool visual_script{false};
         bool build{false};
         bool projects{false};
         bool project_settings{false};
@@ -839,6 +887,25 @@ namespace editor
         void draw_ui_designer_inspector();
         void draw_ui_designer_styles();
 
+        // -- Visual Script panel (visual_script_panel.cpp) ------------------
+
+        void draw_visual_script_window();
+        // Opens the visual script @p path (a VFS path) in the panel and shows it.
+        void open_visual_script(const std::string& path);
+        void draw_visual_script_toolbar();
+        void draw_visual_script_canvas();
+        void draw_visual_script_inspector();
+        void draw_visual_script_variables();
+        // Checks the graph with the generator when it changed since the last check.
+        void check_visual_script();
+        // Follows the visual script of the node selected in the Hierarchy: opens its file when the panel's graph is
+        // not it (and is not dirty) and reads its instance's record of the nodes it ran.
+        void follow_visual_script();
+        // With ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL set to a node's name, opens that node's visual script,
+        // presses Play on a fixed frame, follows the node and logs the nodes its graph runs, as the panel lights
+        // them up, failing the run when its graph ran none of them, for the headless runs.
+        void rehearse_visual_script();
+
         // -- Material Graph panel (material_graph_panel.cpp) ----------------
 
         void draw_material_graph_window();
@@ -1011,6 +1078,7 @@ namespace editor
         behavior_tree_panel_state m_behavior_tree;
         lighting_panel_state m_lighting;
         material_graph_state m_material_graph;
+        visual_script_state m_visual_script;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};
         build_window_state m_build;

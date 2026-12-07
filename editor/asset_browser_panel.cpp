@@ -370,6 +370,10 @@ namespace editor
         {
             open_material_graph(entry.path);
         }
+        if (entry.importer == "visual_script" && ImGui::MenuItem("Open in the Visual Script panel"))
+        {
+            open_visual_script(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -432,6 +436,10 @@ namespace editor
                 else if (entry.importer == "material_graph")
                 {
                     open_material_graph(entry.path);
+                }
+                else if (entry.importer == "visual_script")
+                {
+                    open_visual_script(entry.path);
                 }
             }
         }
