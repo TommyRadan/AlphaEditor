@@ -39,6 +39,7 @@
 #include <editor/editor_layer.hpp>
 #include <platform/platform.hpp>
 #include <platform/window.hpp>
+#include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <rendering_engine/graphics_settings.hpp>
@@ -125,6 +126,13 @@ namespace editor
         }
 
         m_live = true;
+
+        // The renderer's ground grid starts hidden in a game run; the editor shows it, and the Helpers panel's
+        // Grid toggle hides and shows it from there.
+        if (rendering_engine::debug_draw::infinite_grid* const grid = m_engine->renderer->editor_grid())
+        {
+            grid->set_visible(true);
+        }
 
         if (m_mode == editor_mode::standalone)
         {
