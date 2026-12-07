@@ -1,4 +1,4 @@
-From 0507f74ea658e7452f8cb62a5c74c6df54d08700 Mon Sep 17 00:00:00 2001
+From ee283f5d976a05946aa768f93d57a53cd72e968a Mon Sep 17 00:00:00 2001
 From: Tomislav Radanovic <tommy.radan@gmail.com>
 Date: Mon, 7 Dec 2026 02:11:50 +0000
 Subject: [PATCH] content: add a door-and-switch puzzle built in visual scripts
@@ -15,14 +15,14 @@ the doorway meanwhile. Each graph logs what it did, which a run with
  CLAUDE.md                                     |   3 +-
  content/scenes/door_switch.scene.json         | 665 ++++++++++++++++++
  content/scenes/door_switch.scene.json.meta    |   8 +
- content/scripts/door_switch/door.vscript.json | 218 ++++++
+ content/scripts/door_switch/door.vscript.json | 250 +++++++
  .../door_switch/door.vscript.json.meta        |   8 +
- content/scripts/door_switch/lamp.vscript.json |  81 +++
+ content/scripts/door_switch/lamp.vscript.json |  93 +++
  .../door_switch/lamp.vscript.json.meta        |   8 +
- .../scripts/door_switch/plate.vscript.json    | 191 +++++
+ .../scripts/door_switch/plate.vscript.json    | 221 ++++++
  .../door_switch/plate.vscript.json.meta       |   8 +
  projects/door_switch/project.json             |   7 +
- 10 files changed, 1196 insertions(+), 1 deletion(-)
+ 10 files changed, 1270 insertions(+), 1 deletion(-)
  create mode 100644 content/scenes/door_switch.scene.json
  create mode 100644 content/scenes/door_switch.scene.json.meta
  create mode 100644 content/scripts/door_switch/door.vscript.json
@@ -741,10 +741,10 @@ index 0000000..efba453
 +}
 diff --git a/content/scripts/door_switch/door.vscript.json b/content/scripts/door_switch/door.vscript.json
 new file mode 100644
-index 0000000..0d68f41
+index 0000000..c98fb0f
 --- /dev/null
 +++ b/content/scripts/door_switch/door.vscript.json
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,250 @@
 +{
 +    "format": "alphaengine.visual_script",
 +    "version": 1,
@@ -786,16 +786,20 @@ index 0000000..0d68f41
 +                "out": "remember"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 0
++                "position": [
++                    0,
++                    0
++                ]
 +            }
 +        },
 +        {
 +            "id": "here",
 +            "type": "node_position",
 +            "editor": {
-+                "x": 0,
-+                "y": 140
++                "position": [
++                    0,
++                    140
++                ]
 +            }
 +        },
 +        {
@@ -806,8 +810,10 @@ index 0000000..0d68f41
 +                "value": "here"
 +            },
 +            "editor": {
-+                "x": 220,
-+                "y": 0
++                "position": [
++                    220,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -818,8 +824,10 @@ index 0000000..0d68f41
 +                "out": "raise"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 280
++                "position": [
++                    0,
++                    280
++                ]
 +            }
 +        },
 +        {
@@ -827,8 +835,10 @@ index 0000000..0d68f41
 +            "type": "get_variable",
 +            "variable": "closed",
 +            "editor": {
-+                "x": 0,
-+                "y": 420
++                "position": [
++                    0,
++                    420
++                ]
 +            }
 +        },
 +        {
@@ -836,8 +846,10 @@ index 0000000..0d68f41
 +            "type": "get_variable",
 +            "variable": "lift",
 +            "editor": {
-+                "x": 0,
-+                "y": 520
++                "position": [
++                    0,
++                    520
++                ]
 +            }
 +        },
 +        {
@@ -845,8 +857,10 @@ index 0000000..0d68f41
 +            "type": "get_variable",
 +            "variable": "seconds",
 +            "editor": {
-+                "x": 0,
-+                "y": 620
++                "position": [
++                    0,
++                    620
++                ]
 +            }
 +        },
 +        {
@@ -857,8 +871,10 @@ index 0000000..0d68f41
 +                "b": "lift"
 +            },
 +            "editor": {
-+                "x": 220,
-+                "y": 460
++                "position": [
++                    220,
++                    460
++                ]
 +            }
 +        },
 +        {
@@ -872,8 +888,10 @@ index 0000000..0d68f41
 +                "completed": "now_open"
 +            },
 +            "editor": {
-+                "x": 440,
-+                "y": 280
++                "position": [
++                    440,
++                    280
++                ]
 +            }
 +        },
 +        {
@@ -887,8 +905,10 @@ index 0000000..0d68f41
 +                "out": "say_open"
 +            },
 +            "editor": {
-+                "x": 660,
-+                "y": 280
++                "position": [
++                    660,
++                    280
++                ]
 +            }
 +        },
 +        {
@@ -896,8 +916,10 @@ index 0000000..0d68f41
 +            "type": "constant",
 +            "value": "the door is open",
 +            "editor": {
-+                "x": 660,
-+                "y": 420
++                "position": [
++                    660,
++                    420
++                ]
 +            }
 +        },
 +        {
@@ -907,8 +929,10 @@ index 0000000..0d68f41
 +                "message": "open_text"
 +            },
 +            "editor": {
-+                "x": 880,
-+                "y": 280
++                "position": [
++                    880,
++                    280
++                ]
 +            }
 +        },
 +        {
@@ -919,8 +943,10 @@ index 0000000..0d68f41
 +                "out": "shut"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 760
++                "position": [
++                    0,
++                    760
++                ]
 +            }
 +        },
 +        {
@@ -934,8 +960,10 @@ index 0000000..0d68f41
 +                "out": "lower"
 +            },
 +            "editor": {
-+                "x": 220,
-+                "y": 760
++                "position": [
++                    220,
++                    760
++                ]
 +            }
 +        },
 +        {
@@ -945,8 +973,10 @@ index 0000000..0d68f41
 +                "first": "now_shut"
 +            },
 +            "editor": {
-+                "x": 110,
-+                "y": 860
++                "position": [
++                    110,
++                    860
++                ]
 +            }
 +        },
 +        {
@@ -957,15 +987,17 @@ index 0000000..0d68f41
 +                "seconds": "seconds"
 +            },
 +            "editor": {
-+                "x": 440,
-+                "y": 760
++                "position": [
++                    440,
++                    760
++                ]
 +            }
 +        }
 +    ]
 +}
 diff --git a/content/scripts/door_switch/door.vscript.json.meta b/content/scripts/door_switch/door.vscript.json.meta
 new file mode 100644
-index 0000000..3aae684
+index 0000000..e2007df
 --- /dev/null
 +++ b/content/scripts/door_switch/door.vscript.json.meta
 @@ -0,0 +1,8 @@
@@ -975,14 +1007,14 @@ index 0000000..3aae684
 +    "guid": "8a2622d20c54389436e8a49a6e550805",
 +    "importer": "visual_script",
 +    "settings": {},
-+    "source_hash": "717161460ce99d0d"
++    "source_hash": "68786b6b40d1e3f1"
 +}
 diff --git a/content/scripts/door_switch/lamp.vscript.json b/content/scripts/door_switch/lamp.vscript.json
 new file mode 100644
-index 0000000..2d108af
+index 0000000..ff0e28c
 --- /dev/null
 +++ b/content/scripts/door_switch/lamp.vscript.json
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,93 @@
 +{
 +    "format": "alphaengine.visual_script",
 +    "version": 1,
@@ -1002,8 +1034,10 @@ index 0000000..2d108af
 +                "out": "light_up"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 0
++                "position": [
++                    0,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1014,8 +1048,10 @@ index 0000000..2d108af
 +                "out": "darken"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 200
++                "position": [
++                    0,
++                    200
++                ]
 +            }
 +        },
 +        {
@@ -1023,8 +1059,10 @@ index 0000000..2d108af
 +            "type": "get_variable",
 +            "variable": "light_name",
 +            "editor": {
-+                "x": 0,
-+                "y": 100
++                "position": [
++                    0,
++                    100
++                ]
 +            }
 +        },
 +        {
@@ -1034,8 +1072,10 @@ index 0000000..2d108af
 +                "name": "light_name"
 +            },
 +            "editor": {
-+                "x": 200,
-+                "y": 100
++                "position": [
++                    200,
++                    100
++                ]
 +            }
 +        },
 +        {
@@ -1046,8 +1086,10 @@ index 0000000..2d108af
 +                "active": true
 +            },
 +            "editor": {
-+                "x": 420,
-+                "y": 0
++                "position": [
++                    420,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1058,15 +1100,17 @@ index 0000000..2d108af
 +                "active": false
 +            },
 +            "editor": {
-+                "x": 420,
-+                "y": 200
++                "position": [
++                    420,
++                    200
++                ]
 +            }
 +        }
 +    ]
 +}
 diff --git a/content/scripts/door_switch/lamp.vscript.json.meta b/content/scripts/door_switch/lamp.vscript.json.meta
 new file mode 100644
-index 0000000..42d4ff2
+index 0000000..4dc2f8f
 --- /dev/null
 +++ b/content/scripts/door_switch/lamp.vscript.json.meta
 @@ -0,0 +1,8 @@
@@ -1076,14 +1120,14 @@ index 0000000..42d4ff2
 +    "guid": "709159be373cde9e706d1274a1041b99",
 +    "importer": "visual_script",
 +    "settings": {},
-+    "source_hash": "110f1dde20d72ce9"
++    "source_hash": "0b694124520ae2d1"
 +}
 diff --git a/content/scripts/door_switch/plate.vscript.json b/content/scripts/door_switch/plate.vscript.json
 new file mode 100644
-index 0000000..c21b38e
+index 0000000..fc6be6c
 --- /dev/null
 +++ b/content/scripts/door_switch/plate.vscript.json
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,221 @@
 +{
 +    "format": "alphaengine.visual_script",
 +    "version": 1,
@@ -1102,8 +1146,10 @@ index 0000000..c21b38e
 +                "out": "heavier"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 0
++                "position": [
++                    0,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1111,8 +1157,10 @@ index 0000000..c21b38e
 +            "type": "get_variable",
 +            "variable": "weight",
 +            "editor": {
-+                "x": 0,
-+                "y": 160
++                "position": [
++                    0,
++                    160
++                ]
 +            }
 +        },
 +        {
@@ -1123,8 +1171,10 @@ index 0000000..c21b38e
 +                "b": 1
 +            },
 +            "editor": {
-+                "x": 200,
-+                "y": 160
++                "position": [
++                    200,
++                    160
++                ]
 +            }
 +        },
 +        {
@@ -1138,8 +1188,10 @@ index 0000000..c21b38e
 +                "out": "first_on"
 +            },
 +            "editor": {
-+                "x": 220,
-+                "y": 0
++                "position": [
++                    220,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1150,8 +1202,10 @@ index 0000000..c21b38e
 +                "b": 1
 +            },
 +            "editor": {
-+                "x": 420,
-+                "y": 160
++                "position": [
++                    420,
++                    160
++                ]
 +            }
 +        },
 +        {
@@ -1164,8 +1218,10 @@ index 0000000..c21b38e
 +                "true": "pressed"
 +            },
 +            "editor": {
-+                "x": 440,
-+                "y": 0
++                "position": [
++                    440,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1176,8 +1232,10 @@ index 0000000..c21b38e
 +                "out": "say_down"
 +            },
 +            "editor": {
-+                "x": 660,
-+                "y": 0
++                "position": [
++                    660,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1185,8 +1243,10 @@ index 0000000..c21b38e
 +            "type": "constant",
 +            "value": "the plate is down",
 +            "editor": {
-+                "x": 660,
-+                "y": 160
++                "position": [
++                    660,
++                    160
++                ]
 +            }
 +        },
 +        {
@@ -1196,8 +1256,10 @@ index 0000000..c21b38e
 +                "message": "down_text"
 +            },
 +            "editor": {
-+                "x": 880,
-+                "y": 0
++                "position": [
++                    880,
++                    0
++                ]
 +            }
 +        },
 +        {
@@ -1207,8 +1269,10 @@ index 0000000..c21b38e
 +                "out": "lighter"
 +            },
 +            "editor": {
-+                "x": 0,
-+                "y": 320
++                "position": [
++                    0,
++                    320
++                ]
 +            }
 +        },
 +        {
@@ -1219,8 +1283,10 @@ index 0000000..c21b38e
 +                "b": 1
 +            },
 +            "editor": {
-+                "x": 200,
-+                "y": 480
++                "position": [
++                    200,
++                    480
++                ]
 +            }
 +        },
 +        {
@@ -1234,8 +1300,10 @@ index 0000000..c21b38e
 +                "out": "last_off"
 +            },
 +            "editor": {
-+                "x": 220,
-+                "y": 320
++                "position": [
++                    220,
++                    320
++                ]
 +            }
 +        },
 +        {
@@ -1246,8 +1314,10 @@ index 0000000..c21b38e
 +                "b": 0
 +            },
 +            "editor": {
-+                "x": 420,
-+                "y": 480
++                "position": [
++                    420,
++                    480
++                ]
 +            }
 +        },
 +        {
@@ -1260,8 +1330,10 @@ index 0000000..c21b38e
 +                "true": "released"
 +            },
 +            "editor": {
-+                "x": 440,
-+                "y": 320
++                "position": [
++                    440,
++                    320
++                ]
 +            }
 +        },
 +        {
@@ -1269,15 +1341,17 @@ index 0000000..c21b38e
 +            "type": "emit_event",
 +            "event": "plate_up",
 +            "editor": {
-+                "x": 660,
-+                "y": 320
++                "position": [
++                    660,
++                    320
++                ]
 +            }
 +        }
 +    ]
 +}
 diff --git a/content/scripts/door_switch/plate.vscript.json.meta b/content/scripts/door_switch/plate.vscript.json.meta
 new file mode 100644
-index 0000000..d6cb60a
+index 0000000..fefa31c
 --- /dev/null
 +++ b/content/scripts/door_switch/plate.vscript.json.meta
 @@ -0,0 +1,8 @@
@@ -1287,7 +1361,7 @@ index 0000000..d6cb60a
 +    "guid": "a1f5b1ffbb86303531387803fce23e61",
 +    "importer": "visual_script",
 +    "settings": {},
-+    "source_hash": "1f1c6c60bab8687f"
++    "source_hash": "d1a43dbf69d1d78b"
 +}
 diff --git a/projects/door_switch/project.json b/projects/door_switch/project.json
 new file mode 100644
