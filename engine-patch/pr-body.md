@@ -1,50 +1,50 @@
 ## Summary
 
-The first part of #604: a network transport, `core::net` (`core/net/transport.hpp`), on yojimbo. It sits behind a new feature option, `ALPHAENGINE_WITH_NETWORKING` (on by default), which leaves all of it out when off. The engine integration (a networking system, settings, the Lua API and bandwidth counters in the profiler) and AlphaSamples' two-instance sample follow in their own PRs.
+The second and last engine part of #604. The network transport (#801) gets a place in the engine: a network hub that makes servers and clients with the project's settings and updates them every frame, Lua's `net` table to open them from scripts, and their bandwidth in the profiler and the frame statistics. AlphaSamples' `network` project, two ends of a game exchanging messages under a simulated bad network, follows on this.
 
-- **Library:** yojimbo v1.9.1 (BSD-3), fetched `SYSTEM` and pinned by tag (`cmake/networking.cmake`). It carries netcode, reliable, serialize, tlsf and the libsodium subset it uses in its own tree, so nothing else is fetched. It is built here from an explicit file list, as the audio codecs are, so its build's global settings, samples and install rules stay out. It is linked privately into `alpha_core`, so no yojimbo header reaches an engine header, and it is listed in the installed package's dependencies.
-- **Server and client:**
-  - A `server` listens for up to `max_clients` clients on the address its clients reach it by. Port 0 takes a free port from the system.
-  - A `client` connects with a connect token it makes from a `key` the two sides share (`random_key`, `key_to_hex`, `key_from_hex`). The server checks the token against its key, its address and the protocol id, and every packet after the handshake is encrypted (ChaCha20-Poly1305).
-  - The client reports its `status` (connecting, connected, failed, disconnected) and the `failure` reason. The server reports clients connecting and leaving through `poll_event`.
-- **Messages:**
-  - `delivery::reliable`: exactly once, in order, resent until acknowledged. A payload past `inline_capacity` (1 KiB) goes as a block, fragmented across packets and resent fragment by fragment, up to `max_block_bytes` (256 KiB by default).
-  - `delivery::unreliable`: at most `inline_capacity` bytes, sent once.
-  - Packets past 1 KiB are fragmented and reassembled. `send` refuses a payload too large for its channel or a full queue instead of asserting.
-- **Time and timeouts:** neither side reads a clock. `update(time)` sends what was queued, receives, and advances resends, timeouts and the simulator to the time given. A connection silent for `timeout_seconds` times out.
-- **Simulated conditions and statistics:** `set_conditions` adds latency, jitter, loss and duplicated packets to what a side sends, at any time. `stats` gives a connection's round trip, jitter, loss, bandwidth sent, received and acknowledged, and its packet counts. The next PR shows these in the profiler and the frame statistics.
-- **Logging:** yojimbo's log, and netcode's and reliable's, go to the engine's under the `net` category. Errors and failed asserts are logged as errors.
-- **Build and docs:**
-  - The feature is in `<alpha/config.hpp>` (`ALPHA_WITH_NETWORKING`, `alpha::config::networking`), `ALPHAENGINE_FEATURES` and the presets' feature sets (`features-minimal` leaves it out).
-  - A public header, `<alpha/networking.hpp>` (`alpha::net`), is an `#error` without the feature, and `<alpha/alpha.hpp>` includes it when the feature is on.
-  - CI's minimal Linux consumer build turns the feature off and checks that its executables carry no `core::net::` or `yojimbo::` symbol.
-  - Documented in the root and `core` CLAUDE.md.
+- **The network hub** (`runtime/networking.hpp`, `engine::network`, `engine_services::network`, with `ALPHAENGINE_WITH_NETWORKING`):
+  - Makes servers (`host`) and clients (`join`) with the project's `networking` settings, a new settings section:
+    - `key`, the key both sides share, as 64 hex digits (or `ALPHAENGINE_NETWORK_KEY`). Without one, a fixed development key is used, with a warning; an invalid one is logged as an error.
+    - `timeout_seconds`.
+    - The conditions to simulate on what each side sends: `simulate_latency_ms`, `simulate_jitter_ms`, `simulate_loss_percent` and `simulate_duplicate_percent`, also set with `--net-latency`, `--net-jitter`, `--net-loss` and `--net-duplicates`.
+  - Holds them weakly, so whoever opened one closes it by letting go; `quit`, after the script host's, closes the rest.
+  - Updates them every frame on its own monotonic clock, in a new `network` system (update stage, order -150). That is before the scripts' updates, in real time, and also while the game is paused.
+- **Lua's `net` table** (`runtime/scripting/network_bindings.cpp`, documented in `lua_behavior.hpp` and `api.lua`):
+  - `net.host{address, port, max_clients}` and `net.join(address, {id})` open a server or a client, raising with the reason when they can't.
+  - A server has `send`, `broadcast`, `receive` (`{peer, data, delivery}`), `poll` (clients connecting and leaving), `stats`, `set_conditions`, `disconnect` and `close`.
+  - A client has `status`, `failure`, `send`, `receive`, `stats`, `set_conditions` and `close`.
+  - Payloads are Lua strings (any bytes). A delivery is `"reliable"` (the default) or `"unreliable"`.
+  - `net.totals()` sums the traffic of every open server and client.
+- **Bandwidth in the profiler:** the profiler records counters, which it didn't before. `record_counter` / `PROFILE_COUNTER(name, value)` keep a ring of samples per counter, which `snapshot` copies and the Chrome trace exports as counter tracks. Each frame the hub records `net.sent_kbps`, `net.received_kbps`, `net.rtt_ms`, `net.packet_loss_percent` and `net.connections`.
+- **Frame statistics:** each `--stats-out` line carries a `network` object while a server or client is open. `compare_capture.py` reports it rather than compares it, since it follows the sockets.
+- **Public API:** `<alpha/networking.hpp>` adds `network_hub` and `network_totals`, so native game code opens servers and clients the way scripts do.
+- **Docs:** the root, `core` and `runtime` CLAUDE.md.
 
-Refs #604
+Closes #604
 
 ## Verification
 
-- [x] `scripts/check.sh`: SPDX lines, clang-format, the build (warnings as errors), the unit tests (1375 cases), the minimal game's cook, the plugin manifests and the run-time files all pass.
-  - clang-tidy's one finding (a decrement inside a condition in `transport.cpp`) is fixed, and clang-tidy is clean on the new files.
-  - After rebasing onto `master` (f7ae36d), all unit tests pass again.
-- [x] New unit tests, `tests/core/net_transport_tests.cpp`, over the loopback interface, with the time advanced by the test:
-  - keys and their hexadecimal form;
-  - a client connecting, both sides exchanging reliable and unreliable messages, the connect and disconnect events, and the statistics counting packets and bandwidth;
-  - under 120 ms latency, 30 ms jitter, 25% loss and 5% duplicates both ways: 200 numbered reliable messages all arrive once and in order, only some unreliable ones arrive, and the round trip and loss show in the statistics;
-  - a 100 KiB reliable payload arriving intact as a block under 10% loss, ahead of the message sent after it, and the size limits of each channel;
-  - a token made with another key timing out, a full server denying a client, a silent client timing out on the server, and a stopped server ending its clients' connections;
-  - invalid addresses, a client id of 0 and a port already taken, each refused with its reason.
-
-  Three runs in a row all passed.
-- [x] With `ALPHAENGINE_WITH_NETWORKING=OFF`, the engine configures without fetching yojimbo, and the unit tests build without the transport.
+- [x] `scripts/check.sh` on this branch rebased onto `master` (9a5783d): SPDX lines, clang-format, the build (warnings as errors), clang-tidy, the unit tests, the minimal game's cook, the plugin manifests and the run-time files all pass.
+  - An earlier run, before the rebase, found three clang-tidy findings in `network_bindings.cpp` and the api.lua stub test failing because it didn't know the `net` table yet. All four are fixed.
+  - The full unit test suite also passed three more times in a row.
+- [x] New unit tests:
+  - `tests/runtime/networking_tests.cpp`: the project's key, timeout and simulated conditions reach the hub's servers and clients; a bad or missing key falls back to the development key; the hub's update carries messages; the totals and the `net.*` profiler counters fill in; a time that goes back is held; a client let go of leaves the hub; `quit` closes the server still held.
+  - `tests/runtime/lua_api_tests.cpp`: a script hosts a server and joins it. The two exchange reliable and unreliable messages, and the connect event carries the client's id. A bad port, a bad delivery name and a closed client each raise their error.
+  - The api.lua stub test now covers the `net` table and the server and client methods, on live handles, and skips the `net` table in a build without networking.
+  - `tests/core/profiler_tests.cpp`: counters keep their samples in order, wrap their ring, stop while recording is off, export as counter events, honour a snapshot's start time, and clear.
+- [x] AlphaSamples' new `network` project, on the engine's consumer game (`tests/consumer/native_game`):
+  - 120 frames with the Khronos validation layer and `--fail-on-error`, under 50 ms latency, 10 ms jitter, 10% loss and 2% duplicates each way: all 30 reliable messages each way arrived once and in order, about 1.4 s after start. Some unreliable ones were lost (the client heard 10 of 12 positions, the server 8 of 12 pings).
+  - As two instances (`ALPHAENGINE_NET_ROLE=server` and `client`): the same, with both runs exiting 0.
+  - A 3-frame run fails with "the run ended before every reliable message arrived".
+  - Its shader variants are in the manifests.
 - [ ] CI green, including the Windows (MSVC) and macOS builds
 
 ## Equivalence
 
-n/a: a new optional module. Nothing in the engine uses it yet, and a build with the feature off is the same as before.
+n/a for the frame. A frame with no server or client open runs the `network` system's empty update and records nothing. The `--stats-out` lines of such a run are unchanged, and so is the Chrome trace of a run without counters.
 
 ## Out of scope
 
-- The engine's networking system, its settings, the Lua API and the profiler's bandwidth counters (the next PR for #604), and AlphaSamples' two-instance sample.
-- Secure connect tokens handed out by a backend: a client makes its own token from the shared key, so anyone holding the game's key can connect. Matchmaking and dedicated servers come with #607.
-- Replication, prediction and lag compensation (#605, #606).
+- An editor view of the network counters: the editor's profiler panel doesn't draw counter tracks yet.
+- Replication, prediction and lag compensation, and dedicated servers (#605, #606, #607).
+- Secure connect tokens from a backend; clients make their own from the shared key, as in #801.
