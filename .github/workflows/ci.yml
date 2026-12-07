@@ -506,6 +506,21 @@ jobs:
             smoke-editor-material-graph.log
           test -f "${graph}"
 
+      # The Visual Script panel: the editor plays AlphaSamples' door-and-
+      # switch puzzle, built in visual scripts, follows the door's graph and
+      # logs the nodes it runs, with synchronization validation; the door's
+      # graph has to reach its open door.
+      - name: Smoke run (editor, visual script)
+        timeout-minutes: 10
+        env:
+          ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL: door
+        run: |
+          set -euo pipefail
+          VK_LAYER_ENABLES=${SYNC_VALIDATION} xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/door_switch \
+            --width 640 --height 360 --frames 400 --frame-time 0.0166667 --fail-on-error \
+            2>&1 | tee smoke-editor-visual-script.log
+          grep -q "visual script rehearsal: 'door' ran .*now_open" smoke-editor-visual-script.log
+
       # The Lighting panel on a copy of the engine's window-lit room
       # (alpha/tests/fixtures/baked_room): the editor starts a bake and
       # cancels it partway, checking that nothing was written, then rebakes
