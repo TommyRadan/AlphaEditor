@@ -174,6 +174,11 @@ namespace editor
                 m_visual_script.rehearsal_frame = 0;
                 m_show.visual_script = true;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_SEQUENCER_REHEARSAL").has_value())
+            {
+                m_sequencer.rehearsal_frame = 0;
+                m_show.sequencer = true;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL").has_value())
             {
                 m_lighting.rehearsal_frame = 0;
@@ -271,6 +276,11 @@ namespace editor
             LOG_ERR("editor: the run ended before the visual script rehearsal saw its graph run a node");
         }
         m_visual_script = visual_script_state{};
+        if (m_sequencer.rehearsal_frame >= 0 && !m_sequencer.rehearsal_finished)
+        {
+            LOG_ERR("editor: the run ended before the sequencer rehearsal saw its sequence play to its end");
+        }
+        m_sequencer = sequencer_state{};
         m_shown_textures.clear();
         LOG_INF("editor: ImGui overlay shut down");
     }
@@ -370,6 +380,7 @@ namespace editor
             rehearse_behavior_tree();
             rehearse_material_graph();
             rehearse_visual_script();
+            rehearse_sequencer();
             rehearse_lighting();
             step_lighting_bake();
         }
@@ -403,6 +414,7 @@ namespace editor
         draw_behavior_tree_window();
         draw_material_graph_window();
         draw_visual_script_window();
+        draw_sequencer_window();
         draw_build_window();
         if (m_mode == editor_mode::standalone)
         {

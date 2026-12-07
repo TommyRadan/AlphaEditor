@@ -42,6 +42,7 @@ namespace editor
 
     void editor_layer::save_document()
     {
+        end_sequence_preview();
         commit_edits(true);
         const save_report report = save_project_scenes(*m_engine->scenes, m_scene_view.scene);
         for (const std::filesystem::path& path : report.saved)
@@ -274,6 +275,7 @@ namespace editor
             ImGui::InputText("##path", m_document.save_as_path.data(), m_document.save_as_path.size());
             if (ImGui::Button("Save"))
             {
+                end_sequence_preview();
                 commit_edits(true);
                 runtime::scene& active = m_engine->scenes->active_scene();
                 const std::filesystem::path path = core::os::utf8_path(m_document.save_as_path.data());

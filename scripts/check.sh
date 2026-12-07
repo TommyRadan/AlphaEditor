@@ -7,8 +7,8 @@
 # compiler warnings as errors), clang-tidy, the editor's unit tests, and
 # the headless smoke runs of the editor on lavapipe with validation and
 # with synchronization validation, in edit mode, in play mode, in its
-# Assets panel and in its Material Graph panel, and of the game with the
-# editor's debug overlay.
+# Assets panel, in its Material Graph panel and in its Sequencer, and of
+# the game with the editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/main (committed, staged,
@@ -307,6 +307,17 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         "$sync_validation" ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL=door
     if ! grep -q "visual script rehearsal: 'door' ran .*now_open" "$log_dir/smoke-editor-visual-script.log"; then
         record "smoke editor visual script door" FAIL "the door's graph did not run to its open door"
+    fi
+    # The Sequencer: the editor authors a cutscene from an empty sequence on AlphaSamples' cutscene project (a camera
+    # cut, a node keyed twice, a light shown, an event), scrubs it in edit mode, saves it, gives it to the scene's
+    # sequence player and plays the game, which has to play it to its end with its cut and its event; with
+    # synchronization validation.
+    sequence_file="$(mktemp -d)/rehearsal.sequence.json"
+    smoke "smoke editor sequencer" "$log_dir/smoke-editor-sequencer.log" 900 cutscene -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_SEQUENCER_REHEARSAL="$sequence_file"
+    if ! grep -q "sequencer rehearsal: the sequence played to its end in the game" \
+        "$log_dir/smoke-editor-sequencer.log"; then
+        record "smoke editor sequencer played" FAIL "the authored sequence did not play to its end in the game"
     fi
     # The Lighting panel on a copy of the engine's window-lit room: the editor cancels a bake partway, then rebakes
     # the room in place, with synchronization validation; check_room.py holds the far wall and the sphere, lit by

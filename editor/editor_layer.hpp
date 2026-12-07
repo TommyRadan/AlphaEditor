@@ -33,6 +33,7 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 
+#include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
 #include <editor/asset_catalog.hpp>
@@ -45,6 +46,7 @@
 #include <editor/play_session.hpp>
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
+#include <editor/sequence_document.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
@@ -416,6 +418,64 @@ namespace editor
         std::string message;
     };
 
+    /**
+     * @brief The Sequencer panel: the sequence it edits, the time it shows,
+     *        the pose it put on the edited scene to preview it, the player it
+     *        follows while the game plays and what the rehearsal has seen.
+     */
+    struct sequencer_state
+    {
+        sequence_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The time the timeline shows, in seconds; whether the panel plays it in edit mode, looping or not.
+        float time{0.0f};
+        bool playing{false};
+        bool loop{false};
+        // A node's pose before the preview first posed it, put back when the preview ends.
+        struct saved_pose
+        {
+            runtime::node_handle node;
+            core::math::trs pose{};
+            bool active{true};
+        };
+        // Poses the edited scenes at the time while on (edit mode), with what it posed and the camera it names.
+        bool preview{true};
+        std::vector<saved_pose> saved;
+        std::size_t posed_revision{static_cast<std::size_t>(-1)};
+        float posed_time{-1.0f};
+        std::string camera;
+        // Moves the editor's camera to the camera the sequence names at the time.
+        bool look_through{false};
+        // A key being dragged (its track and key), and the ruler being scrubbed.
+        std::optional<std::size_t> drag_track;
+        std::optional<std::size_t> drag_key;
+        bool scrubbing{false};
+        // The selected track's target and key's name, as typed, and the selection and revision they were filled from.
+        std::array<char, 128> target{};
+        std::array<char, 128> name{};
+        sequence_selection fields_for;
+        std::size_t fields_revision{static_cast<std::size_t>(-1)};
+        // The parser's verdict on the revision checked last, and the sequence it read.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        sequence_diagnostic diagnostic;
+        std::optional<assets::sequence> parsed;
+        // Follows the sequence player of the node selected in the Hierarchy (or, while the game plays, the
+        // player of the sequence open in the panel), showing and driving it while the game plays.
+        bool follow{true};
+        runtime::node_handle player;
+        // Frames the sequencer rehearsal has counted, -1 when it is off; its stage, and what it saw.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        int rehearsal_stage_frame{0};
+        std::vector<std::string> rehearsal_cuts;
+        std::vector<std::string> rehearsal_events;
+        core::subscription rehearsal_listener;
+        bool rehearsal_finished{false};
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
     struct projects_window_state
     {
@@ -570,6 +630,7 @@ namespace editor
         bool behavior_tree{false};
         bool material_graph{false};
         bool visual_script{false};
+        bool sequencer{false};
         bool build{false};
         bool projects{false};
         bool project_settings{false};
@@ -906,6 +967,34 @@ namespace editor
         // them up, failing the run when its graph ran none of them, for the headless runs.
         void rehearse_visual_script();
 
+        // -- Sequencer panel (sequencer_panel.cpp) ---------------------------
+
+        void draw_sequencer_window();
+        // Opens the sequence @p path (a VFS path) in the panel and shows it.
+        void open_sequence(const std::string& path);
+        void draw_sequencer_toolbar();
+        void draw_sequencer_transport();
+        void draw_sequencer_timeline();
+        void draw_sequencer_inspector();
+        // Parses the sequence when it changed since the last check.
+        void check_sequence();
+        // The node the sequence is posed and keyed from: the player followed, or a node of the edited scenes one
+        // of its tracks names; null when there is none.
+        runtime::node* sequence_anchor();
+        // Follows the sequence player of the selection, or of the playing copy, opening its sequence.
+        void follow_sequence_player();
+        // Poses the edited scenes at the panel's time when it or the sequence changed (edit mode, preview on).
+        void pose_sequence_preview();
+        // Puts the nodes the preview posed back as they were; before Play, a save or a new sequence.
+        void end_sequence_preview();
+        // Records the selected node's local transform at the panel's time, in its transform track (made if needed).
+        void key_sequence_selection();
+        // With ALPHAENGINE_EDITOR_SEQUENCER_REHEARSAL set to a file, authors a cutscene in the panel on AlphaSamples'
+        // cutscene project (a camera cut, a moving and a shown node, an event), scrubs it in edit mode, saves it to
+        // the file, gives it to the scene's sequence player and presses Play, checking that it plays to its end in
+        // the game, for the headless runs.
+        void rehearse_sequencer();
+
         // -- Material Graph panel (material_graph_panel.cpp) ----------------
 
         void draw_material_graph_window();
@@ -1079,6 +1168,7 @@ namespace editor
         lighting_panel_state m_lighting;
         material_graph_state m_material_graph;
         visual_script_state m_visual_script;
+        sequencer_state m_sequencer;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};
         build_window_state m_build;

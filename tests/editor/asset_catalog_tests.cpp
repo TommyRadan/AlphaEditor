@@ -53,12 +53,14 @@ TEST_CASE("asset catalog: an entry's kind follows its importer, and a folder is 
     CHECK(editor::kind_of_importer("material_graph") == editor::asset_kind::shader);
     CHECK(editor::kind_of_importer("ui") == editor::asset_kind::ui);
     CHECK(editor::kind_of_importer("behavior_tree") == editor::asset_kind::behavior_tree);
+    CHECK(editor::kind_of_importer("sequence") == editor::asset_kind::sequence);
     CHECK(editor::kind_of_importer("") == editor::asset_kind::other);
     editor::folder_entry folder;
     folder.is_folder = true;
     CHECK(editor::kind_of(folder) == editor::asset_kind::folder);
     CHECK(std::string{editor::kind_label(editor::asset_kind::texture)} == "Textures");
     CHECK(std::string{editor::kind_label(editor::asset_kind::behavior_tree)} == "Behaviour trees");
+    CHECK(std::string{editor::kind_label(editor::asset_kind::sequence)} == "Sequences");
 }
 
 TEST_CASE("asset catalog: a folder lists the entries whose kind passes, and folders always")

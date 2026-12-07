@@ -29,6 +29,7 @@ namespace editor
         {
             return;
         }
+        end_sequence_preview();
         commit_edits(true);
         cancel_lighting_bake("Play started");
         m_selection.reset();

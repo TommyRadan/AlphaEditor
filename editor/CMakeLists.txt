@@ -73,6 +73,9 @@ target_sources(alpha_editor PRIVATE
     scene_files.cpp
     scene_files.hpp
     scene_panel.cpp
+    sequence_document.cpp
+    sequence_document.hpp
+    sequencer_panel.cpp
     settings_panel.cpp
     standalone.cpp
     thumbnails.cpp
