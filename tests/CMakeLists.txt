@@ -19,6 +19,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/import_settings_tests.cpp
     editor/lighting_bake_settings_tests.cpp
     editor/material_graph_document_tests.cpp
+    editor/particle_effect_document_tests.cpp
     editor/play_session_tests.cpp
     editor/prefab_edits_tests.cpp
     editor/process_tests.cpp

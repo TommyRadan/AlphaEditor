@@ -58,6 +58,9 @@ target_sources(alpha_editor PRIVATE
     project_files.hpp
     project_settings.cpp
     project_settings.hpp
+    particle_effect_document.cpp
+    particle_effect_document.hpp
+    particle_effect_panel.cpp
     play_session.cpp
     play_session.hpp
     post_panel.cpp

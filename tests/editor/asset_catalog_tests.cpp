@@ -54,6 +54,7 @@ TEST_CASE("asset catalog: an entry's kind follows its importer, and a folder is 
     CHECK(editor::kind_of_importer("ui") == editor::asset_kind::ui);
     CHECK(editor::kind_of_importer("behavior_tree") == editor::asset_kind::behavior_tree);
     CHECK(editor::kind_of_importer("sequence") == editor::asset_kind::sequence);
+    CHECK(editor::kind_of_importer("particle_effect") == editor::asset_kind::particle_effect);
     CHECK(editor::kind_of_importer("") == editor::asset_kind::other);
     editor::folder_entry folder;
     folder.is_folder = true;
