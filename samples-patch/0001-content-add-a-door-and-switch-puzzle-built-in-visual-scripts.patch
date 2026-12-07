@@ -1,0 +1,1307 @@
+From 0507f74ea658e7452f8cb62a5c74c6df54d08700 Mon Sep 17 00:00:00 2001
+From: Tomislav Radanovic <tommy.radan@gmail.com>
+Date: Mon, 7 Dec 2026 02:11:50 +0000
+Subject: [PATCH] content: add a door-and-switch puzzle built in visual scripts
+
+The engine runs visual scripts, graphs of events, flow and data whose Lua
+it generates as it loads them, and a sample shows a designer's puzzle
+made of them alone. A crate falls onto a pressure plate, whose graph
+counts what rests on it and emits plate_down, and plate_up once the last
+thing leaves; the door's graph slides it up while the plate is down and
+back down once it is released, and the lamp's graph lights the lamp over
+the doorway meanwhile. Each graph logs what it did, which a run with
+--fail-on-error shows.
+---
+ CLAUDE.md                                     |   3 +-
+ content/scenes/door_switch.scene.json         | 665 ++++++++++++++++++
+ content/scenes/door_switch.scene.json.meta    |   8 +
+ content/scripts/door_switch/door.vscript.json | 218 ++++++
+ .../door_switch/door.vscript.json.meta        |   8 +
+ content/scripts/door_switch/lamp.vscript.json |  81 +++
+ .../door_switch/lamp.vscript.json.meta        |   8 +
+ .../scripts/door_switch/plate.vscript.json    | 191 +++++
+ .../door_switch/plate.vscript.json.meta       |   8 +
+ projects/door_switch/project.json             |   7 +
+ 10 files changed, 1196 insertions(+), 1 deletion(-)
+ create mode 100644 content/scenes/door_switch.scene.json
+ create mode 100644 content/scenes/door_switch.scene.json.meta
+ create mode 100644 content/scripts/door_switch/door.vscript.json
+ create mode 100644 content/scripts/door_switch/door.vscript.json.meta
+ create mode 100644 content/scripts/door_switch/lamp.vscript.json
+ create mode 100644 content/scripts/door_switch/lamp.vscript.json.meta
+ create mode 100644 content/scripts/door_switch/plate.vscript.json
+ create mode 100644 content/scripts/door_switch/plate.vscript.json.meta
+ create mode 100644 projects/door_switch/project.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f791100..325dfac 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -37,7 +37,7 @@ AlphaSamples holds sample games built on AlphaEngine: the engine's showcase proj
+ 
+ - **`alpha/`** — the engine, a git submodule. Never patch it here: a change the samples need from the engine is an engine change, made in the engine's repository and picked up by moving the pin.
+ - **`projects/`** — one directory per showcase, each with its `project.json` (the startup scene, the game modules to install, the settings; content root `../../content`); `projects/showcase/` is the default and holds the runner's shader variant manifest, `variants.json`.
+-- **`content/`** — the content every project shares: scenes (`scenes/<project>.scene.json`), string tables (`localization/<locale>.strings.json`), fonts (`fonts/`), Lua scripts (`scripts/demo/`, `scripts/lua_sample/`, `scripts/save_game/`, `scripts/third_person/`, `scripts/animation_graph/`), the save game project's version 1 save (`saves/`), prefabs, UI layouts, textures, models and the content shaders (`shaders/demo/`, the custom material's, and `shaders/passes/`, the tint pass's), each asset with its `.meta` sidecar (its GUID). The engine's built-in content (the default UI font) stays in the engine, under `alpha/engine_content/`, read as `engine:/<path>`.
++- **`content/`** — the content every project shares: scenes (`scenes/<project>.scene.json`), string tables (`localization/<locale>.strings.json`), fonts (`fonts/`), Lua scripts (`scripts/demo/`, `scripts/lua_sample/`, `scripts/save_game/`, `scripts/third_person/`, `scripts/animation_graph/`), visual scripts (`scripts/door_switch/`), the save game project's version 1 save (`saves/`), prefabs, UI layouts, textures, models and the content shaders (`shaders/demo/`, the custom material's, and `shaders/passes/`, the tint pass's), each asset with its `.meta` sidecar (its GUID). The engine's built-in content (the default UI font) stays in the engine, under `alpha/engine_content/`, read as `engine:/<path>`.
+ - **`src/`** — the native sample: the game modules (`custom_material_demo`, `native_sample`, `post_tint_demo`, `save_game_demo`), built into the game module library `AlphaSamplesGameplay` with the entry point offering them (`library.cpp`), which the runner `src/CMakeLists.txt` defines names in `MODULE_LIBRARIES`. See `src/CLAUDE.md`.
+ - **`plugins/`** — plugins, engine extensions outside the engine's repository in the engine's plugin format (`alpha/cmake/plugins.cmake`): each a directory with a manifest, `alpha_plugin.json` (its name, its version, the engine versions it supports, its content), a `CMakeLists.txt` that builds its code with `alpha_add_plugin()` and its content. The root `CMakeLists.txt` adds the directory to the plugin path (`ALPHAENGINE_PLUGIN_PATH`), and a game names a plugin with one line, `PLUGINS <name>` in its `alpha_add_game()`. `banner/` is the reference plugin, which the runner names: a game module, `banner`, that builds the plugin's UI document (`banner:/ui/banner.ui.json`, read under the plugin's name from its own content) at the top of the screen, and a settings section, `banner` (`text`, `opacity`; `--banner-text`, `ALPHAENGINE_BANNER_TEXT`), offered by its registration function (`banner::register_plugin`), which the game's `app::register_plugins` calls; its content is cooked into the runner's package under `content/banner/`.
+ - **`scripts/`** — `check.sh`, `check_module_reload.sh` (the reload of the native sample's module library while it runs, which CI's `smoke-shared` job runs), and the generators of the `streaming`, `lod`, `soundtrack`, `mixer`, `decals` and `animation_graph` projects' content (`generate_streaming_content.py`, `generate_lod_content.py`, `generate_soundtrack.py`, `generate_dialogue.py`, `generate_decal_content.py`, `generate_robot.py`) and of the `localization` project's fonts (`subset_localization_fonts.py`). The engine's `record_shader_variants.py` and `compare_capture.py` (in `ALPHAENGINE_SCRIPTS_DIR`) serve this repository as they are.
+@@ -69,6 +69,7 @@ Every project runs on `AlphaSamples` (`--project projects/<name>`); the project
+ - `lod` is twelve torus knots of 25 000 triangles each along the same dolly's path; cooked, each draws at the level of detail its distance calls for (`scripts/generate_lod_content.py` writes the model).
+ - `soundtrack` streams sixteen seconds of looping music (`content/audio/soundtrack.ogg`, Ogg Vorbis, which `scripts/generate_soundtrack.py` writes) from its startup scene while a Lua script (`content/scripts/demo/level_cycle.lua`) loads the `crate`, `scene_graph` and `lod` scenes beside it in turn, one every two seconds, and unloads the one before; the music's meta has the cook encode it as Opus, so cooked into an archive it streams from `content.apak` through a two-second ring, however long the track.
+ - `mixer` shows the mixer's buses and effects (`<alpha/audio.hpp>`, Lua's `audio` table): the `soundtrack` project's music plays on the `music` bus and a line of dialogue (`content/audio/dialogue.ogg`, a speech-like murmur `scripts/generate_dialogue.py` writes) on the `voice` bus every five seconds, and a ducking rule turns the music down 15 dB while the dialogue speaks. A Lua script (`content/scripts/demo/mixer.lua`) puts a low-pass and a reverb on the music bus and a compressor on the voice bus, sweeps the low-pass's cutoff between 8 kHz and 500 Hz and grows and shrinks the reverb's room, and shows the duck gain, the cutoff and the room in a label; it logs once when the music has ducked.
++- `door_switch` is a door-and-switch puzzle built entirely in visual scripts (`content/scripts/door_switch/*.vscript.json`, graphs of events, flow and data whose Lua the engine generates as it loads them): a crate falls onto a pressure plate, whose script counts what rests on it and emits `plate_down` (and `plate_up` once the last thing leaves); the door's script slides it up while the plate is down and back down once it is released, and the lamp's lights the lamp over the doorway in the meantime; each script logs what it did.
+ - `environmental_audio` shows reverb zones and audio occlusion (`<alpha/audio.hpp>`, the `audio_reverb_zone` component and an audio source's `occlusion` settings): a listener walks a fixed step a frame from a hall into a cave and back (`content/scripts/demo/environmental_audio.lua`), past a radio playing the mixer demo's dialogue behind a wall in the hall. The radio is muffled while the wall stands between them, from physics rays, and the reverb on the `effects` bus moves from the hall's preset to the cave's as the listener crosses between the two zones, blended where they meet. On its first pass the script checks that the radio was muffled behind the wall and clear from the cave, that the reverb reached the cave's and that no frame moved a reverb setting by more than a sliver; a check that fails is an error, so a smoke run fails on it.
+ 
+ ## Conventions
+diff --git a/content/scenes/door_switch.scene.json b/content/scenes/door_switch.scene.json
+new file mode 100644
+index 0000000..1550471
+--- /dev/null
++++ b/content/scenes/door_switch.scene.json
+@@ -0,0 +1,665 @@
++{
++    "format": "alphaengine.scene",
++    "version": 3,
++    "nodes": [
++        {
++            "id": 1,
++            "name": "door_switch",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/demo/quit_on_escape.lua"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 2,
++            "name": "ambient",
++            "parent": 1,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "ambient",
++                        "color": [
++                            1,
++                            1,
++                            1
++                        ],
++                        "intensity": 0.25
++                    }
++                }
++            ]
++        },
++        {
++            "id": 3,
++            "name": "sun",
++            "parent": 1,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    0.9504174,
++                    0.04754295,
++                    0.2468707,
++                    -0.18303366
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "directional",
++                        "color": [
++                            1.0,
++                            0.97,
++                            0.9
++                        ],
++                        "intensity": 1.0,
++                        "cast_shadow": true
++                    }
++                }
++            ]
++        },
++        {
++            "id": 4,
++            "name": "camera",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -9.0,
++                    -5.0,
++                    5.0
++                ],
++                "rotation": [
++                    0.953976,
++                    -0.0444688,
++                    0.1799692,
++                    0.2357189
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "camera",
++                    "fields": {
++                        "projection": "perspective",
++                        "field_of_view": 1.0471976,
++                        "near_clip": 0.1,
++                        "far_clip": 200.0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 5,
++            "name": "ground",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    -0.1
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:14x14x0.2:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.42,
++                                    0.45,
++                                    0.4,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 6,
++            "name": "wall_left",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    2.0,
++                    -3.5,
++                    1.5
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.4x5x3:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.55,
++                                    0.55,
++                                    0.6,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 7,
++            "name": "wall_right",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    2.0,
++                    3.5,
++                    1.5
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.4x5x3:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.55,
++                                    0.55,
++                                    0.6,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 8,
++            "name": "lintel",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    2.0,
++                    0.0,
++                    2.75
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.4x2x0.5:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.55,
++                                    0.55,
++                                    0.6,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 9,
++            "name": "door",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    2.0,
++                    0.0,
++                    1.25
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.3x2x2.5:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.45,
++                                    0.28,
++                                    0.16,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.5
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "rigidbody",
++                    "fields": {
++                        "type": "kinematic",
++                        "mass": 1.0
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                },
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/door_switch/door.vscript.json"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 10,
++            "name": "plate",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -2.0,
++                    0.0,
++                    0.05
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:1.4x1.4x0.1:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.7,
++                                    0.62,
++                                    0.3,
++                                    1.0
++                                ],
++                                "metalness": 0.6,
++                                "roughness": 0.4
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": false,
++                        "trigger": true,
++                        "layer": 0,
++                        "half_extents": [
++                            0.6,
++                            0.6,
++                            0.4
++                        ],
++                        "center": [
++                            0.0,
++                            0.0,
++                            0.4
++                        ]
++                    }
++                },
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/door_switch/plate.vscript.json"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 11,
++            "name": "crate",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -2.0,
++                    0.0,
++                    4.0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.8x0.8x0.8:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.6,
++                                    0.42,
++                                    0.25,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "rigidbody",
++                    "fields": {
++                        "type": "dynamic",
++                        "mass": 2.0,
++                        "friction": 0.6,
++                        "restitution": 0.0
++                    }
++                },
++                {
++                    "type": "collider",
++                    "fields": {
++                        "shape": "box",
++                        "fit_to_mesh": true,
++                        "trigger": false,
++                        "layer": 0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 12,
++            "name": "lamp",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    1.6,
++                    0.0,
++                    3.3
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/door_switch/lamp.vscript.json"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 13,
++            "name": "lamp_light",
++            "parent": 12,
++            "active": false,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.2x0.2x0.2:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    1.0,
++                                    0.9,
++                                    0.5,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7,
++                                "emissive": [
++                                    4.0,
++                                    3.2,
++                                    1.2
++                                ]
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "point",
++                        "color": [
++                            1.0,
++                            0.85,
++                            0.5
++                        ],
++                        "intensity": 18.0,
++                        "cast_shadow": false,
++                        "range": 0.0,
++                        "constant_attenuation": 1.0,
++                        "linear_attenuation": 0.0,
++                        "quadratic_attenuation": 1.0
++                    }
++                }
++            ]
++        }
++    ]
++}
+diff --git a/content/scenes/door_switch.scene.json.meta b/content/scenes/door_switch.scene.json.meta
+new file mode 100644
+index 0000000..efba453
+--- /dev/null
++++ b/content/scenes/door_switch.scene.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "6f8a678f402babcdefb07c340a79ea37",
++    "importer": "scene",
++    "settings": {},
++    "source_hash": "214f2c048dadea33"
++}
+diff --git a/content/scripts/door_switch/door.vscript.json b/content/scripts/door_switch/door.vscript.json
+new file mode 100644
+index 0000000..0d68f41
+--- /dev/null
++++ b/content/scripts/door_switch/door.vscript.json
+@@ -0,0 +1,218 @@
++{
++    "format": "alphaengine.visual_script",
++    "version": 1,
++    "variables": [
++        {
++            "name": "open",
++            "type": "bool",
++            "default": false
++        },
++        {
++            "name": "lift",
++            "type": "vec3",
++            "default": [
++                0,
++                0,
++                2.4
++            ]
++        },
++        {
++            "name": "seconds",
++            "type": "number",
++            "default": 1.2
++        },
++        {
++            "name": "closed",
++            "type": "vec3",
++            "default": [
++                0,
++                0,
++                0
++            ]
++        }
++    ],
++    "nodes": [
++        {
++            "id": "start",
++            "type": "on_start",
++            "next": {
++                "out": "remember"
++            },
++            "editor": {
++                "x": 0,
++                "y": 0
++            }
++        },
++        {
++            "id": "here",
++            "type": "node_position",
++            "editor": {
++                "x": 0,
++                "y": 140
++            }
++        },
++        {
++            "id": "remember",
++            "type": "set_variable",
++            "variable": "closed",
++            "inputs": {
++                "value": "here"
++            },
++            "editor": {
++                "x": 220,
++                "y": 0
++            }
++        },
++        {
++            "id": "down",
++            "type": "on_event",
++            "event": "plate_down",
++            "next": {
++                "out": "raise"
++            },
++            "editor": {
++                "x": 0,
++                "y": 280
++            }
++        },
++        {
++            "id": "closed",
++            "type": "get_variable",
++            "variable": "closed",
++            "editor": {
++                "x": 0,
++                "y": 420
++            }
++        },
++        {
++            "id": "lift",
++            "type": "get_variable",
++            "variable": "lift",
++            "editor": {
++                "x": 0,
++                "y": 520
++            }
++        },
++        {
++            "id": "seconds",
++            "type": "get_variable",
++            "variable": "seconds",
++            "editor": {
++                "x": 0,
++                "y": 620
++            }
++        },
++        {
++            "id": "raised",
++            "type": "add",
++            "inputs": {
++                "a": "closed",
++                "b": "lift"
++            },
++            "editor": {
++                "x": 220,
++                "y": 460
++            }
++        },
++        {
++            "id": "raise",
++            "type": "move_to",
++            "inputs": {
++                "position": "raised",
++                "seconds": "seconds"
++            },
++            "next": {
++                "completed": "now_open"
++            },
++            "editor": {
++                "x": 440,
++                "y": 280
++            }
++        },
++        {
++            "id": "now_open",
++            "type": "set_variable",
++            "variable": "open",
++            "inputs": {
++                "value": true
++            },
++            "next": {
++                "out": "say_open"
++            },
++            "editor": {
++                "x": 660,
++                "y": 280
++            }
++        },
++        {
++            "id": "open_text",
++            "type": "constant",
++            "value": "the door is open",
++            "editor": {
++                "x": 660,
++                "y": 420
++            }
++        },
++        {
++            "id": "say_open",
++            "type": "log",
++            "inputs": {
++                "message": "open_text"
++            },
++            "editor": {
++                "x": 880,
++                "y": 280
++            }
++        },
++        {
++            "id": "up",
++            "type": "on_event",
++            "event": "plate_up",
++            "next": {
++                "out": "shut"
++            },
++            "editor": {
++                "x": 0,
++                "y": 760
++            }
++        },
++        {
++            "id": "now_shut",
++            "type": "set_variable",
++            "variable": "open",
++            "inputs": {
++                "value": false
++            },
++            "next": {
++                "out": "lower"
++            },
++            "editor": {
++                "x": 220,
++                "y": 760
++            }
++        },
++        {
++            "id": "shut",
++            "type": "sequence",
++            "next": {
++                "first": "now_shut"
++            },
++            "editor": {
++                "x": 110,
++                "y": 860
++            }
++        },
++        {
++            "id": "lower",
++            "type": "move_to",
++            "inputs": {
++                "position": "closed",
++                "seconds": "seconds"
++            },
++            "editor": {
++                "x": 440,
++                "y": 760
++            }
++        }
++    ]
++}
+diff --git a/content/scripts/door_switch/door.vscript.json.meta b/content/scripts/door_switch/door.vscript.json.meta
+new file mode 100644
+index 0000000..3aae684
+--- /dev/null
++++ b/content/scripts/door_switch/door.vscript.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "8a2622d20c54389436e8a49a6e550805",
++    "importer": "visual_script",
++    "settings": {},
++    "source_hash": "717161460ce99d0d"
++}
+diff --git a/content/scripts/door_switch/lamp.vscript.json b/content/scripts/door_switch/lamp.vscript.json
+new file mode 100644
+index 0000000..2d108af
+--- /dev/null
++++ b/content/scripts/door_switch/lamp.vscript.json
+@@ -0,0 +1,81 @@
++{
++    "format": "alphaengine.visual_script",
++    "version": 1,
++    "variables": [
++        {
++            "name": "light_name",
++            "type": "string",
++            "default": "lamp_light"
++        }
++    ],
++    "nodes": [
++        {
++            "id": "down",
++            "type": "on_event",
++            "event": "plate_down",
++            "next": {
++                "out": "light_up"
++            },
++            "editor": {
++                "x": 0,
++                "y": 0
++            }
++        },
++        {
++            "id": "up",
++            "type": "on_event",
++            "event": "plate_up",
++            "next": {
++                "out": "darken"
++            },
++            "editor": {
++                "x": 0,
++                "y": 200
++            }
++        },
++        {
++            "id": "light_name",
++            "type": "get_variable",
++            "variable": "light_name",
++            "editor": {
++                "x": 0,
++                "y": 100
++            }
++        },
++        {
++            "id": "light",
++            "type": "find_node",
++            "inputs": {
++                "name": "light_name"
++            },
++            "editor": {
++                "x": 200,
++                "y": 100
++            }
++        },
++        {
++            "id": "light_up",
++            "type": "set_active",
++            "inputs": {
++                "target": "light",
++                "active": true
++            },
++            "editor": {
++                "x": 420,
++                "y": 0
++            }
++        },
++        {
++            "id": "darken",
++            "type": "set_active",
++            "inputs": {
++                "target": "light",
++                "active": false
++            },
++            "editor": {
++                "x": 420,
++                "y": 200
++            }
++        }
++    ]
++}
+diff --git a/content/scripts/door_switch/lamp.vscript.json.meta b/content/scripts/door_switch/lamp.vscript.json.meta
+new file mode 100644
+index 0000000..42d4ff2
+--- /dev/null
++++ b/content/scripts/door_switch/lamp.vscript.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "709159be373cde9e706d1274a1041b99",
++    "importer": "visual_script",
++    "settings": {},
++    "source_hash": "110f1dde20d72ce9"
++}
+diff --git a/content/scripts/door_switch/plate.vscript.json b/content/scripts/door_switch/plate.vscript.json
+new file mode 100644
+index 0000000..c21b38e
+--- /dev/null
++++ b/content/scripts/door_switch/plate.vscript.json
+@@ -0,0 +1,191 @@
++{
++    "format": "alphaengine.visual_script",
++    "version": 1,
++    "variables": [
++        {
++            "name": "weight",
++            "type": "number",
++            "default": 0
++        }
++    ],
++    "nodes": [
++        {
++            "id": "enter",
++            "type": "on_trigger_enter",
++            "next": {
++                "out": "heavier"
++            },
++            "editor": {
++                "x": 0,
++                "y": 0
++            }
++        },
++        {
++            "id": "weight",
++            "type": "get_variable",
++            "variable": "weight",
++            "editor": {
++                "x": 0,
++                "y": 160
++            }
++        },
++        {
++            "id": "plus_one",
++            "type": "add",
++            "inputs": {
++                "a": "weight",
++                "b": 1
++            },
++            "editor": {
++                "x": 200,
++                "y": 160
++            }
++        },
++        {
++            "id": "heavier",
++            "type": "set_variable",
++            "variable": "weight",
++            "inputs": {
++                "value": "plus_one"
++            },
++            "next": {
++                "out": "first_on"
++            },
++            "editor": {
++                "x": 220,
++                "y": 0
++            }
++        },
++        {
++            "id": "is_one",
++            "type": "equal",
++            "inputs": {
++                "a": "weight",
++                "b": 1
++            },
++            "editor": {
++                "x": 420,
++                "y": 160
++            }
++        },
++        {
++            "id": "first_on",
++            "type": "branch",
++            "inputs": {
++                "condition": "is_one"
++            },
++            "next": {
++                "true": "pressed"
++            },
++            "editor": {
++                "x": 440,
++                "y": 0
++            }
++        },
++        {
++            "id": "pressed",
++            "type": "emit_event",
++            "event": "plate_down",
++            "next": {
++                "out": "say_down"
++            },
++            "editor": {
++                "x": 660,
++                "y": 0
++            }
++        },
++        {
++            "id": "down_text",
++            "type": "constant",
++            "value": "the plate is down",
++            "editor": {
++                "x": 660,
++                "y": 160
++            }
++        },
++        {
++            "id": "say_down",
++            "type": "log",
++            "inputs": {
++                "message": "down_text"
++            },
++            "editor": {
++                "x": 880,
++                "y": 0
++            }
++        },
++        {
++            "id": "leave",
++            "type": "on_trigger_exit",
++            "next": {
++                "out": "lighter"
++            },
++            "editor": {
++                "x": 0,
++                "y": 320
++            }
++        },
++        {
++            "id": "minus_one",
++            "type": "subtract",
++            "inputs": {
++                "a": "weight",
++                "b": 1
++            },
++            "editor": {
++                "x": 200,
++                "y": 480
++            }
++        },
++        {
++            "id": "lighter",
++            "type": "set_variable",
++            "variable": "weight",
++            "inputs": {
++                "value": "minus_one"
++            },
++            "next": {
++                "out": "last_off"
++            },
++            "editor": {
++                "x": 220,
++                "y": 320
++            }
++        },
++        {
++            "id": "is_zero",
++            "type": "equal",
++            "inputs": {
++                "a": "weight",
++                "b": 0
++            },
++            "editor": {
++                "x": 420,
++                "y": 480
++            }
++        },
++        {
++            "id": "last_off",
++            "type": "branch",
++            "inputs": {
++                "condition": "is_zero"
++            },
++            "next": {
++                "true": "released"
++            },
++            "editor": {
++                "x": 440,
++                "y": 320
++            }
++        },
++        {
++            "id": "released",
++            "type": "emit_event",
++            "event": "plate_up",
++            "editor": {
++                "x": 660,
++                "y": 320
++            }
++        }
++    ]
++}
+diff --git a/content/scripts/door_switch/plate.vscript.json.meta b/content/scripts/door_switch/plate.vscript.json.meta
+new file mode 100644
+index 0000000..d6cb60a
+--- /dev/null
++++ b/content/scripts/door_switch/plate.vscript.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "a1f5b1ffbb86303531387803fce23e61",
++    "importer": "visual_script",
++    "settings": {},
++    "source_hash": "1f1c6c60bab8687f"
++}
+diff --git a/projects/door_switch/project.json b/projects/door_switch/project.json
+new file mode 100644
+index 0000000..e3c8076
+--- /dev/null
++++ b/projects/door_switch/project.json
+@@ -0,0 +1,7 @@
++{
++    "format": "alphaengine.project",
++    "version": 1,
++    "name": "Door and switch",
++    "content_root": "../../content",
++    "startup_scene": "scenes/door_switch.scene.json"
++}
+-- 
+2.43.0
+

@@ -1,0 +1,1992 @@
+From 6581a2853abc120076954ee55b8370437e9bfa91 Mon Sep 17 00:00:00 2001
+From: Tomislav Radanovic <tommy.radan@gmail.com>
+Date: Mon, 7 Dec 2026 02:11:23 +0000
+Subject: [PATCH] feat: run visual scripts generated from node graphs
+
+Designers without programming experience could not add logic: every
+behaviour was a Lua script or native code. A visual script is a graph of
+events, flow and data in a .vscript.json file, which the script host
+generates the Lua of as it loads it, so it runs as a Lua script does:
+attached as a lua_behavior, its variables are the script's properties a
+scene saves and the Inspector edits, and it reloads when its file
+changes, under the same budget and with the same error reports.
+
+The generator checks the graph and names the node or the variable an
+error is about, so a tool can mark it. Its node types, with their fields,
+inputs and outputs, are listed for a tool to build a palette from. The
+generated code records the step at which each node last ran, which
+lua_behavior::read_visual_script_trace reads back, for an editor to show
+a graph running while the game plays. The asset database lists the files
+under their own importer, and the cook checks that each generates.
+---
+ assets/CLAUDE.md                     |    2 +-
+ assets/CMakeLists.txt                |    2 +
+ assets/asset_database.cpp            |    5 +
+ assets/cook.cpp                      |   13 +-
+ assets/visual_script.cpp             | 1115 ++++++++++++++++++++++++++
+ assets/visual_script.hpp             |  211 +++++
+ runtime/CLAUDE.md                    |    2 +-
+ runtime/scripting/lua_behavior.cpp   |   30 +
+ runtime/scripting/lua_behavior.hpp   |   25 +-
+ runtime/scripting/script_host.cpp    |   14 +
+ tests/CMakeLists.txt                 |    1 +
+ tests/assets/visual_script_tests.cpp |  196 +++++
+ tests/runtime/lua_api_tests.cpp      |  147 ++++
+ 13 files changed, 1757 insertions(+), 6 deletions(-)
+ create mode 100644 assets/visual_script.cpp
+ create mode 100644 assets/visual_script.hpp
+ create mode 100644 tests/assets/visual_script_tests.cpp
+
+diff --git a/assets/CLAUDE.md b/assets/CLAUDE.md
+index 937fda7f..8eea8576 100644
+--- a/assets/CLAUDE.md
++++ b/assets/CLAUDE.md
+@@ -2,4 +2,4 @@
+ 
+ This file holds the detail of the `assets` module; the root `CLAUDE.md` has the build and checks, the module map, the dependency rules, the conventions and the workflow every change follows.
+ 
+-The CPU asset module (namespace `assets`): decoders and importers that turn files, read through `core::vfs`, into plain data, with no dependency on the renderer, the GPU device or `runtime`. It holds `image` (RGBA8 pixels, decoded by stb_image), `color` and `color_space` (the colour space an image was authored in); `sdf_font` (a TrueType face, kept parsed by stb_truetype and HarfBuzz, that rasterizes any glyph it has, by codepoint or by glyph index, as a single-channel signed distance field on demand, with its metrics, kerning and vertical metrics at one base size, and shapes a run of text of one direction and script with HarfBuzz); text shaping (`text_shaping.hpp`: `shape_text` decodes UTF-8, splits it into lines, orders each line's runs by a subset of the Unicode bidirectional algorithm (`bidi_levels`, `visual_runs`: implicit levels, no explicit embeddings), gives each codepoint the first face of a fallback chain that has it, keeping marks, spaces and punctuation with their neighbours, and shapes each piece with its face, so Arabic joins and reads right to left and Japanese comes from a fallback face; the fixtures' Noto subsets in `tests/fixtures/fonts/` are what its tests shape) and `glyph_cache` (`glyph_cache.hpp`: single-channel glyph bitmaps, keyed by glyph index, shelf-packed on first use into square atlas pages, added as they fill up to a limit and never evicted, with the rect of each page written since the last upload); `read_ktx2_layout` (`ktx2_layout.hpp`: where each mip level of a KTX2 file lies, from its header and level index alone, and whether it can stream level by level — a plain RGBA8 2D texture with no supercompression, its levels smallest first and back to back, as the cook writes them); `decode_texture_file` / `decode_texture_bytes` / `decode_ktx2` (`texture_decode.hpp`, the second for a file already read into memory: PNG / JPEG through stb_image, KTX2 through libktx, Basis Universal transcoded to the best family in a `compressed_format_support` the caller captured from the device); the vertex structs and `vertex_format` (`vertex.hpp`), `mesh_data` (layout-agnostic interleaved vertex bytes, indices and object-space bounds, with optional levels of detail, morph targets and lightmap UVs) and `generate_tangents`; the procedural mesh generators (`mesh_generators.hpp`, namespace `assets::mesh_generators`: one parameter struct per primitive shape — `box`, `capsule`, `circle`, `cubed_sphere`, `cylinder` (and `cone()`), `plane`, `polyhedron` (and the four platonic solids), `ring`, `sphere`, `torus` — that `generate` turns into `mesh_data` and `cache_key` into the structural key an asset cache holds it under, and `generate_from_cache_key` back into the geometry such a key names); behaviour tree assets (`behavior_tree.hpp`: `assets::behavior_tree`, a tree of composites, decorators and leaves that name registered or Lua tasks and conditions with arguments, and its blackboard's defaults, read from a `.btree.json` file by `parse_behavior_tree`, which the asset database claims for the `behavior_tree` importer and the cook checks and copies; the runtime is `runtime/ai/`); physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's, `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies, and `combine_physics_values`, the combination itself); material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies; `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations, which the shader library serves as the shader `<path>.matgraph.hlsl` and the renderer's material library registers a template over); `cache_key_number` (`cache_key.hpp`, the locale-independent text of a number in such a key); `encode_png_rgba8` (`png_encode.hpp`, a dependency-free PNG encoder whose output is identical for identical pixels, which the engine's `--screenshot` uses); the asset database (`asset_database.hpp`: `assets::asset_database` scans a content root and keeps a GUID for every file an importer claims by extension in a `<file>.meta` JSON sidecar — GUID, importer, import settings and the hash of the file's bytes — creating missing metas, giving a copy that came with its meta a new GUID, and moving an orphaned meta beside a meta-less file with the same hash, so a rename or move keeps the GUID, and remembering the paths its assets had at earlier scans, so `guid_of` still answers a renamed asset's GUID for its old path and a live reference made before the rename saves with it; `set_import_settings` rewrites an asset's import settings in its meta; a read-only database, the shipped builds', writes nothing; `add_root` adds another root, the engine's built-in content, whose assets it lists under their `engine:/` paths with GUIDs unique across the roots; the file comment has the format and the rules); string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes, and `normalize_locale` / `parent_locale`, how the engine compares locales and falls back from one to another); streamed worlds (`world_layout.hpp`: a `.world.json` file, which the asset database claims for the `world` importer and the cook checks and copies, holding a world's persistent level, the size of the grid its cells were cut on, how it streams — the unload margin, the most cells loaded at once and the main-thread budget — and its cells, each a name, a scene file by GUID or path and the box it covers, read by `parse_world_layout` and written by `to_json`, which `runtime::world_streamer` streams, a cell's `hlod` and the world's `hlod_distance` naming the simplified stand-in it draws for the cell from afar) and world cell HLODs (`hlod_build.hpp`: `build_cell_hlod` merges the static meshes of a cell's scene file in world space into one mesh, rebuilt from their references — a procedural shape's key, a glTF primitive — and simplified through meshoptimizer, with one colour, the materials' base colours times their albedo maps' means by triangles; the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb` and a scene drawing it, `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names); the engine's built-in content (`engine_content.hpp`: the `engine_content/` directory of the engine's tree, staged beside an installed executable, which `find_engine_content` finds, read as `engine:/<path>`, and `default_font_path`, the font a label that names none draws with); the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs) that writes a project's content as a shipped build loads it — each texture as KTX2 through `encode_ktx2_rgba8` (`ktx2_writer.hpp`: RGBA8 in the meta's colour space, with its mip chain), each string table in its cooked form (`cooked/<guid>.astr`), each glTF model as a cooked model (`cooked_model.hpp`: the imported document in the engine's own binary format, read back by `read_cooked_model` with the same keys), its primitives reordered for the vertex cache, overdraw and vertex fetch and given levels of detail (`mesh_optimize.hpp`, through meshoptimizer: the morph targets moved with the vertices, each level simplified to half the one before (geometry with morph targets gets no coarser level, since simplification cannot follow them) while its error stays under a fraction of the mesh's extent, appended to the indices as a `mesh_lod` with its object-space error, `mesh_data::lods`) and, for a model whose meta sets `lightmap`, given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`, the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares), each audio asset whose meta's `format` is `vorbis` or `opus` encoded to it (`audio_encode.hpp`, with the engine's audio only, on libvorbis and libopus: a WAV or Ogg source decoded to float samples, resampled to 48 kHz for Opus through a windowed sinc (around the seam, for a clip whose meta sets `loop`), and written as Ogg Vorbis at the meta's `quality` or Ogg Opus at its `bitrate`, byte for byte the same for the same input), as `cooked/<guid>.ogg` or `.opus`, which the engine's mixer reads, and streams when long, for the source's path, the rest copied, the engine's built-in assets the game uses — named by path or GUID in its content, implied by a script that makes a label (the default font), or asked for by name (`cook_options::engine_assets`, `alpha_cook --engine-asset`) — cooked with it, the copied ones under `engine/<path>`, the content of each plugin the project names (`plugin_content`, `cook_options::plugin_roots`) cooked whole, keeping the GUIDs of its meta files, the copied files under `<plugin>/<path>`, and a game's own `engine/<path>` or `<plugin>/<path>` overriding the engine's or the plugin's asset, and an asset manifest the database reads in place of the meta files (`asset_record::cooked` names the file that stands in for a source), optionally packed into one archive (`cook_options::archive`, `alpha_cook --archive`: `<output>/content.apak`, which the project file names as its content root and whose manifest the database reads inside it); and the glTF 2.0 importer (`gltf_importer.hpp`, via the vendored `cgltf`), whose `import_gltf` produces a `gltf_document` — `mesh_data` per primitive keyed by the file's canonical identity, material descriptions (factors plus texture references, and the `KHR_materials_*` extensions it reads — clearcoat, sheen, anisotropy, specular, ior, transmission, volume — which the renderer does not draw), textures and image references with their decoded pixels, the node hierarchy with each node's default morph-target weights, skins, and animation channels (translation, rotation, scale and morph-target weights), each primitive's morph targets in `mesh_data::morph_targets` (`morph_targets.hpp`: which geometry can be morphed, the reach of its targets, and the CPU blend the GPU's morph pass is held to). With the engine's physics it also builds navigation meshes (`navmesh_build.hpp`, namespace `assets::navmesh`, on Recast and Detour): the tiles of a mesh, each built on its own from triangles in the engine's coordinates into the Detour tile data the runtime's navigation holds (`plan_tiles`, `tiles_touching`, `build_tile`; `to_recast` / `from_recast` turn the engine's +Z up into Recast's +Y up; `tile_signatures`, a hash per tile of the triangles and links it reads) and reads and writes a baked mesh (`navmesh_data.hpp`: every tile's Detour data with its signature, the settings and the tiling, and the scene it was baked from, in a `.navmesh` file, an asset the cook checks and ships as it is, as `cooked/<guid>.anav`). It also reads and writes square RGBA16F textures with their mip chains as KTX2 files (`half_float_texture.hpp`), the form of a reflection probe's baked capture (`reflection_capture.hpp`: the levels of a probe's prefiltered octahedral capture, a `.probe.ktx2` asset its own `reflection_capture` importer claims apart from textures, which the cook checks and ships as it is, as `cooked/<guid>.probe.ktx2`) and of a baked lightmap (`lightmap.hpp`: the diffuse light reaching a set of meshes' surfaces, laid out by their lightmap UVs, a `.lightmap.ktx2` asset of the `lightmap` importer, cooked the same way, as `cooked/<guid>.lightmap.ktx2`), of a baked irradiance volume (`irradiance_volume.hpp`: a grid of probes through a box, each with the light arriving from every direction and the mean and mean squared distance to the surfaces around it, in octahedral tiles with borders, the grid in the KTX2 file's key/value data, a `.irradiance.ktx2` asset of the `irradiance_volume` importer, cooked the same way; `sample_irradiance_volume`, the CPU twin of the shader's sampling, weights a point's eight nearest probes by nearness, facing and a Chebyshev visibility test, so light does not leak through walls), and the CPU stages of a lightmap bake: a bounding volume hierarchy over triangles (`bvh.hpp`: built at the binned surface area heuristic's best splits, with `intersect_bvh`, the CPU twin of the GPU tracer's walk) and the layout, rasterization and finishing of the lightmaps (`lightmap_bake.hpp`: each mesh a square of a lightmap sized by its surface area, the surface point at the centre of each texel it covers, and the traced light denoised, grown into the padding and given its levels). Nothing here touches the device, so the asset cache runs its decodes and imports on the job pool.
++The CPU asset module (namespace `assets`): decoders and importers that turn files, read through `core::vfs`, into plain data, with no dependency on the renderer, the GPU device or `runtime`. It holds `image` (RGBA8 pixels, decoded by stb_image), `color` and `color_space` (the colour space an image was authored in); `sdf_font` (a TrueType face, kept parsed by stb_truetype and HarfBuzz, that rasterizes any glyph it has, by codepoint or by glyph index, as a single-channel signed distance field on demand, with its metrics, kerning and vertical metrics at one base size, and shapes a run of text of one direction and script with HarfBuzz); text shaping (`text_shaping.hpp`: `shape_text` decodes UTF-8, splits it into lines, orders each line's runs by a subset of the Unicode bidirectional algorithm (`bidi_levels`, `visual_runs`: implicit levels, no explicit embeddings), gives each codepoint the first face of a fallback chain that has it, keeping marks, spaces and punctuation with their neighbours, and shapes each piece with its face, so Arabic joins and reads right to left and Japanese comes from a fallback face; the fixtures' Noto subsets in `tests/fixtures/fonts/` are what its tests shape) and `glyph_cache` (`glyph_cache.hpp`: single-channel glyph bitmaps, keyed by glyph index, shelf-packed on first use into square atlas pages, added as they fill up to a limit and never evicted, with the rect of each page written since the last upload); `read_ktx2_layout` (`ktx2_layout.hpp`: where each mip level of a KTX2 file lies, from its header and level index alone, and whether it can stream level by level — a plain RGBA8 2D texture with no supercompression, its levels smallest first and back to back, as the cook writes them); `decode_texture_file` / `decode_texture_bytes` / `decode_ktx2` (`texture_decode.hpp`, the second for a file already read into memory: PNG / JPEG through stb_image, KTX2 through libktx, Basis Universal transcoded to the best family in a `compressed_format_support` the caller captured from the device); the vertex structs and `vertex_format` (`vertex.hpp`), `mesh_data` (layout-agnostic interleaved vertex bytes, indices and object-space bounds, with optional levels of detail, morph targets and lightmap UVs) and `generate_tangents`; the procedural mesh generators (`mesh_generators.hpp`, namespace `assets::mesh_generators`: one parameter struct per primitive shape — `box`, `capsule`, `circle`, `cubed_sphere`, `cylinder` (and `cone()`), `plane`, `polyhedron` (and the four platonic solids), `ring`, `sphere`, `torus` — that `generate` turns into `mesh_data` and `cache_key` into the structural key an asset cache holds it under, and `generate_from_cache_key` back into the geometry such a key names); behaviour tree assets (`behavior_tree.hpp`: `assets::behavior_tree`, a tree of composites, decorators and leaves that name registered or Lua tasks and conditions with arguments, and its blackboard's defaults, read from a `.btree.json` file by `parse_behavior_tree`, which the asset database claims for the `behavior_tree` importer and the cook checks and copies; the runtime is `runtime/ai/`); physics material assets (`physics_material.hpp`, with the engine's physics only: `assets::physics_material`, a surface's friction and restitution and how each combines with another surface's, `physics_combine`, read from a `.physmat.json` file by `parse_physics_material`, which the asset database claims for the `physics_material` importer and the cook checks and copies, and `combine_physics_values`, the combination itself); material graphs (`material_graph.hpp`: a lit material as nodes — the fragment's inputs, constants, parameters, textures, math and keyword switches — read from a `.matgraph.json` file under a content root's `shaders/`, which the asset database claims for the `material_graph` importer and the cook checks and copies; `generate_material_graph` checks the graph and writes the HLSL of its material template and its declarations, which the shader library serves as the shader `<path>.matgraph.hlsl` and the renderer's material library registers a template over); visual scripts (`visual_script.hpp`: a node behaviour as a graph of events, flow and data, read from a `.vscript.json` file, which the asset database claims for the `visual_script` importer and the cook checks and copies; `generate_visual_script` checks the graph, naming the node or variable at fault, and writes the Lua of a script whose properties are its variables and which records the step at which each node last ran, which the script host loads in its place, and `visual_script_node_types` lists every node type with its fields, inputs and outputs for a tool); `cache_key_number` (`cache_key.hpp`, the locale-independent text of a number in such a key); `encode_png_rgba8` (`png_encode.hpp`, a dependency-free PNG encoder whose output is identical for identical pixels, which the engine's `--screenshot` uses); the asset database (`asset_database.hpp`: `assets::asset_database` scans a content root and keeps a GUID for every file an importer claims by extension in a `<file>.meta` JSON sidecar — GUID, importer, import settings and the hash of the file's bytes — creating missing metas, giving a copy that came with its meta a new GUID, and moving an orphaned meta beside a meta-less file with the same hash, so a rename or move keeps the GUID, and remembering the paths its assets had at earlier scans, so `guid_of` still answers a renamed asset's GUID for its old path and a live reference made before the rename saves with it; `set_import_settings` rewrites an asset's import settings in its meta; a read-only database, the shipped builds', writes nothing; `add_root` adds another root, the engine's built-in content, whose assets it lists under their `engine:/` paths with GUIDs unique across the roots; the file comment has the format and the rules); string tables (`string_table.hpp`: one locale's text by key, read from a `.strings.json` source, whose nested keys flatten with dots, or from the cooked binary form the cook writes, and `normalize_locale` / `parent_locale`, how the engine compares locales and falls back from one to another); streamed worlds (`world_layout.hpp`: a `.world.json` file, which the asset database claims for the `world` importer and the cook checks and copies, holding a world's persistent level, the size of the grid its cells were cut on, how it streams — the unload margin, the most cells loaded at once and the main-thread budget — and its cells, each a name, a scene file by GUID or path and the box it covers, read by `parse_world_layout` and written by `to_json`, which `runtime::world_streamer` streams, a cell's `hlod` and the world's `hlod_distance` naming the simplified stand-in it draws for the cell from afar) and world cell HLODs (`hlod_build.hpp`: `build_cell_hlod` merges the static meshes of a cell's scene file in world space into one mesh, rebuilt from their references — a procedural shape's key, a glTF primitive — and simplified through meshoptimizer, with one colour, the materials' base colours times their albedo maps' means by triangles; the cook gives each cell of a world with an HLOD distance one, a cooked model the manifest lists for `<world>.hlod/<guid>.glb` and a scene drawing it, `<world>.hlod/<guid>.scene.json`, which the cooked world names, the GUID made from the world's and the cell's names); the engine's built-in content (`engine_content.hpp`: the `engine_content/` directory of the engine's tree, staged beside an installed executable, which `find_engine_content` finds, read as `engine:/<path>`, and `default_font_path`, the font a label that names none draws with); the cook step (`cook.hpp`: `cook_content` / `cook_project`, which the `alpha_cook` tool, `cook_main.cpp`, runs) that writes a project's content as a shipped build loads it — each texture as KTX2 through `encode_ktx2_rgba8` (`ktx2_writer.hpp`: RGBA8 in the meta's colour space, with its mip chain), each string table in its cooked form (`cooked/<guid>.astr`), each glTF model as a cooked model (`cooked_model.hpp`: the imported document in the engine's own binary format, read back by `read_cooked_model` with the same keys), its primitives reordered for the vertex cache, overdraw and vertex fetch and given levels of detail (`mesh_optimize.hpp`, through meshoptimizer: the morph targets moved with the vertices, each level simplified to half the one before (geometry with morph targets gets no coarser level, since simplification cannot follow them) while its error stays under a fraction of the mesh's extent, appended to the indices as a `mesh_lod` with its object-space error, `mesh_data::lods`) and, for a model whose meta sets `lightmap`, given lightmap UVs first (`lightmap_uv.hpp`, through xatlas: the glTF's `TEXCOORD_1` when it has one inside [0, 1], else charts cut, flattened and packed into the unit square for a lightmap of about the meta's `lightmap_resolution`, the vertices on their seams split and the morph targets with them, the same every time, in `mesh_data::lightmap_uvs`, a stream beside the vertex records that the optimiser moves with them and every level of detail shares), each audio asset whose meta's `format` is `vorbis` or `opus` encoded to it (`audio_encode.hpp`, with the engine's audio only, on libvorbis and libopus: a WAV or Ogg source decoded to float samples, resampled to 48 kHz for Opus through a windowed sinc (around the seam, for a clip whose meta sets `loop`), and written as Ogg Vorbis at the meta's `quality` or Ogg Opus at its `bitrate`, byte for byte the same for the same input), as `cooked/<guid>.ogg` or `.opus`, which the engine's mixer reads, and streams when long, for the source's path, the rest copied, the engine's built-in assets the game uses — named by path or GUID in its content, implied by a script that makes a label (the default font), or asked for by name (`cook_options::engine_assets`, `alpha_cook --engine-asset`) — cooked with it, the copied ones under `engine/<path>`, the content of each plugin the project names (`plugin_content`, `cook_options::plugin_roots`) cooked whole, keeping the GUIDs of its meta files, the copied files under `<plugin>/<path>`, and a game's own `engine/<path>` or `<plugin>/<path>` overriding the engine's or the plugin's asset, and an asset manifest the database reads in place of the meta files (`asset_record::cooked` names the file that stands in for a source), optionally packed into one archive (`cook_options::archive`, `alpha_cook --archive`: `<output>/content.apak`, which the project file names as its content root and whose manifest the database reads inside it); and the glTF 2.0 importer (`gltf_importer.hpp`, via the vendored `cgltf`), whose `import_gltf` produces a `gltf_document` — `mesh_data` per primitive keyed by the file's canonical identity, material descriptions (factors plus texture references, and the `KHR_materials_*` extensions it reads — clearcoat, sheen, anisotropy, specular, ior, transmission, volume — which the renderer does not draw), textures and image references with their decoded pixels, the node hierarchy with each node's default morph-target weights, skins, and animation channels (translation, rotation, scale and morph-target weights), each primitive's morph targets in `mesh_data::morph_targets` (`morph_targets.hpp`: which geometry can be morphed, the reach of its targets, and the CPU blend the GPU's morph pass is held to). With the engine's physics it also builds navigation meshes (`navmesh_build.hpp`, namespace `assets::navmesh`, on Recast and Detour): the tiles of a mesh, each built on its own from triangles in the engine's coordinates into the Detour tile data the runtime's navigation holds (`plan_tiles`, `tiles_touching`, `build_tile`; `to_recast` / `from_recast` turn the engine's +Z up into Recast's +Y up; `tile_signatures`, a hash per tile of the triangles and links it reads) and reads and writes a baked mesh (`navmesh_data.hpp`: every tile's Detour data with its signature, the settings and the tiling, and the scene it was baked from, in a `.navmesh` file, an asset the cook checks and ships as it is, as `cooked/<guid>.anav`). It also reads and writes square RGBA16F textures with their mip chains as KTX2 files (`half_float_texture.hpp`), the form of a reflection probe's baked capture (`reflection_capture.hpp`: the levels of a probe's prefiltered octahedral capture, a `.probe.ktx2` asset its own `reflection_capture` importer claims apart from textures, which the cook checks and ships as it is, as `cooked/<guid>.probe.ktx2`) and of a baked lightmap (`lightmap.hpp`: the diffuse light reaching a set of meshes' surfaces, laid out by their lightmap UVs, a `.lightmap.ktx2` asset of the `lightmap` importer, cooked the same way, as `cooked/<guid>.lightmap.ktx2`), of a baked irradiance volume (`irradiance_volume.hpp`: a grid of probes through a box, each with the light arriving from every direction and the mean and mean squared distance to the surfaces around it, in octahedral tiles with borders, the grid in the KTX2 file's key/value data, a `.irradiance.ktx2` asset of the `irradiance_volume` importer, cooked the same way; `sample_irradiance_volume`, the CPU twin of the shader's sampling, weights a point's eight nearest probes by nearness, facing and a Chebyshev visibility test, so light does not leak through walls), and the CPU stages of a lightmap bake: a bounding volume hierarchy over triangles (`bvh.hpp`: built at the binned surface area heuristic's best splits, with `intersect_bvh`, the CPU twin of the GPU tracer's walk) and the layout, rasterization and finishing of the lightmaps (`lightmap_bake.hpp`: each mesh a square of a lightmap sized by its surface area, the surface point at the centre of each texel it covers, and the traced light denoised, grown into the padding and given its levels). Nothing here touches the device, so the asset cache runs its decodes and imports on the job pool.
+diff --git a/assets/CMakeLists.txt b/assets/CMakeLists.txt
+index 14ac0c02..c6cae87d 100644
+--- a/assets/CMakeLists.txt
++++ b/assets/CMakeLists.txt
+@@ -72,6 +72,8 @@ target_sources(alpha_assets PRIVATE
+     texture_decode.cpp
+     texture_decode.hpp
+     vertex.hpp
++    visual_script.cpp
++    visual_script.hpp
+ )
+ 
+ # The navigation mesh builder, with the engine's physics, whose colliders a
+diff --git a/assets/asset_database.cpp b/assets/asset_database.cpp
+index f407c1e4..df543766 100644
+--- a/assets/asset_database.cpp
++++ b/assets/asset_database.cpp
+@@ -13,6 +13,7 @@
+ #include <utility>
+ 
+ #include <assets/material_graph.hpp>
++#include <assets/visual_script.hpp>
+ #include <core/hash.hpp>
+ #include <core/log.hpp>
+ #include <core/os/os.hpp>
+@@ -236,6 +237,10 @@ namespace assets
+         {
+             return "material_graph";
+         }
++        if (is_visual_script_path(file_name))
++        {
++            return "visual_script";
++        }
+         struct claim
+         {
+             std::string_view extension;
+diff --git a/assets/cook.cpp b/assets/cook.cpp
+index 0b405ee1..c75986cf 100644
+--- a/assets/cook.cpp
++++ b/assets/cook.cpp
+@@ -43,6 +43,7 @@
+ #include <assets/reflection_capture.hpp>
+ #include <assets/string_table.hpp>
+ #include <assets/texture_decode.hpp>
++#include <assets/visual_script.hpp>
+ #include <assets/world_layout.hpp>
+ #if ALPHA_WITH_PHYSICS
+ #include <assets/navmesh_data.hpp>
+@@ -277,11 +278,12 @@ namespace assets
+         // one; logs the reason when it does not. A behaviour tree, a world
+         // (an engine's or a plugin's, which is copied rather than given
+         // HLODs) and a physics material (with the engine's physics) are
+-        // parsed, and a material graph has to generate its shader; every
+-        // other asset passes.
++        // parsed, a material graph has to generate its shader and a visual
++        // script its Lua; every other asset passes.
+         bool check_asset(const std::filesystem::path& file, const std::string& label, const std::string& importer)
+         {
+-            if (importer == "behavior_tree" || importer == "world" || importer == "material_graph")
++            if (importer == "behavior_tree" || importer == "world" || importer == "material_graph" ||
++                importer == "visual_script")
+             {
+                 std::string text;
+                 std::string error;
+@@ -305,6 +307,11 @@ namespace assets
+                     LOG_ERR("cook: %s is not a material graph: %s", label.c_str(), error.c_str());
+                     return false;
+                 }
++                if (importer == "visual_script" && !generate_visual_script(text, label, error).has_value())
++                {
++                    LOG_ERR("cook: %s is not a visual script: %s", label.c_str(), error.c_str());
++                    return false;
++                }
+                 return true;
+             }
+ #if ALPHA_WITH_PHYSICS
+diff --git a/assets/visual_script.cpp b/assets/visual_script.cpp
+new file mode 100644
+index 00000000..2203f5d4
+--- /dev/null
++++ b/assets/visual_script.cpp
+@@ -0,0 +1,1115 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2015-2026 Tomislav Radanovic
++
++#include <assets/visual_script.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdio>
++#include <map>
++#include <set>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <nlohmann/json.hpp>
++
++namespace assets
++{
++    namespace
++    {
++        using json = nlohmann::json;
++        using kind = visual_script_node_kind;
++        using field_kind = visual_script_field_kind;
++
++        // The node types' fields, inputs and outputs, shared between the types that take the same ones.
++        constexpr std::array<std::string_view, 1> out{"out"};
++        constexpr std::array<std::string_view, 1> out_dt{"dt"};
++        constexpr std::array<std::string_view, 1> out_other{"other"};
++        constexpr std::array<std::string_view, 1> out_payload{"payload"};
++        constexpr std::array<std::string_view, 2> branch_out{"true", "false"};
++        constexpr std::array<std::string_view, 4> sequence_out{"first", "second", "third", "fourth"};
++        constexpr std::array<std::string_view, 2> flip_flop_out{"a", "b"};
++        constexpr std::array<std::string_view, 1> flip_flop_data{"is_a"};
++        constexpr std::array<std::string_view, 2> move_out{"out", "completed"};
++        constexpr std::array<std::string_view, 1> in_condition{"condition"};
++        constexpr std::array<std::string_view, 1> in_seconds{"seconds"};
++        constexpr std::array<std::string_view, 1> in_value{"value"};
++        constexpr std::array<std::string_view, 2> in_active{"active", "target"};
++        constexpr std::array<std::string_view, 2> in_position{"position", "target"};
++        constexpr std::array<std::string_view, 3> in_move{"position", "seconds", "target"};
++        constexpr std::array<std::string_view, 1> in_payload{"payload"};
++        constexpr std::array<std::string_view, 1> in_target{"target"};
++        constexpr std::array<std::string_view, 1> in_message{"message"};
++        constexpr std::array<std::string_view, 1> in_name{"name"};
++        constexpr std::array<std::string_view, 1> in_node{"node"};
++        constexpr std::array<std::string_view, 3> in_xyz{"x", "y", "z"};
++        constexpr std::array<std::string_view, 2> in_ab{"a", "b"};
++        constexpr std::array<std::string_view, 1> in_x{"x"};
++        constexpr std::array<std::string_view, 1> data_value{"value"};
++        constexpr std::array<std::string_view, 1> data_node{"node"};
++        constexpr std::array<std::string_view, 1> data_name{"name"};
++        constexpr std::array<std::string_view, 1> data_position{"position"};
++        constexpr std::array<visual_script_field, 1> field_event{{{"event", field_kind::event}}};
++        constexpr std::array<visual_script_field, 1> field_variable{{{"variable", field_kind::variable}}};
++        constexpr std::array<visual_script_field, 1> field_value{{{"value", field_kind::literal}}};
++
++        // clang-format off
++        constexpr std::array<visual_script_node_type, 37> node_types{{
++            {"on_start", kind::event, "Events", {}, {}, 0, out, {}},
++            {"on_update", kind::event, "Events", {}, {}, 0, out, out_dt},
++            {"on_trigger_enter", kind::event, "Events", {}, {}, 0, out, out_other},
++            {"on_trigger_exit", kind::event, "Events", {}, {}, 0, out, out_other},
++            {"on_collision_enter", kind::event, "Events", {}, {}, 0, out, out_other},
++            {"on_event", kind::event, "Events", field_event, {}, 0, out, out_payload},
++            {"branch", kind::flow, "Flow", {}, in_condition, 1, branch_out, {}},
++            {"sequence", kind::flow, "Flow", {}, {}, 0, sequence_out, {}},
++            {"do_once", kind::flow, "Flow", {}, {}, 0, out, {}},
++            {"flip_flop", kind::flow, "Flow", {}, {}, 0, flip_flop_out, flip_flop_data},
++            {"delay", kind::flow, "Flow", {}, in_seconds, 1, out, {}},
++            {"set_variable", kind::flow, "Actions", field_variable, in_value, 1, out, {}},
++            {"set_active", kind::flow, "Actions", {}, in_active, 1, out, {}},
++            {"set_position", kind::flow, "Actions", {}, in_position, 1, out, {}},
++            {"move_to", kind::flow, "Actions", {}, in_move, 2, move_out, {}},
++            {"emit_event", kind::flow, "Actions", field_event, in_payload, 0, out, {}},
++            {"play_audio", kind::flow, "Actions", {}, in_target, 0, out, {}},
++            {"log", kind::flow, "Actions", {}, in_message, 1, out, {}},
++            {"get_variable", kind::data, "Values", field_variable, {}, 0, {}, data_value},
++            {"constant", kind::data, "Values", field_value, {}, 0, {}, data_value},
++            {"self", kind::data, "Nodes", {}, {}, 0, {}, data_node},
++            {"find_node", kind::data, "Nodes", {}, in_name, 1, {}, data_node},
++            {"node_name", kind::data, "Nodes", {}, in_node, 0, {}, data_name},
++            {"node_position", kind::data, "Nodes", {}, in_node, 0, {}, data_position},
++            {"make_vec3", kind::data, "Math", {}, in_xyz, 3, {}, data_value},
++            {"equal", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"not_equal", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"less", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"greater", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"and", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"or", kind::data, "Logic", {}, in_ab, 2, {}, data_value},
++            {"not", kind::data, "Logic", {}, in_x, 1, {}, data_value},
++            {"add", kind::data, "Math", {}, in_ab, 2, {}, data_value},
++            {"subtract", kind::data, "Math", {}, in_ab, 2, {}, data_value},
++            {"multiply", kind::data, "Math", {}, in_ab, 2, {}, data_value},
++            {"divide", kind::data, "Math", {}, in_ab, 2, {}, data_value},
++            {"vec3_length", kind::data, "Math", {}, in_x, 1, {}, data_value},
++        }};
++        // clang-format on
++
++        constexpr std::array<std::string_view, 4> variable_types{"bool", "number", "string", "vec3"};
++
++        // The words Lua keeps, and the names a script's self holds for itself or the generated code.
++        bool reserved_name(std::string_view name)
++        {
++            static constexpr std::array<std::string_view, 24> words{
++                "and",      "break",  "do",   "else", "elseif", "end",   "false", "for",
++                "function", "goto",   "if",   "in",   "local",  "nil",   "not",   "or",
++                "repeat",   "return", "then", "true", "until",  "while", "node",  "properties"};
++            return std::find(words.begin(), words.end(), name) != words.end() || name.starts_with("__");
++        }
++
++        bool identifier(std::string_view name)
++        {
++            if (name.empty() || name.size() > 64)
++            {
++                return false;
++            }
++            const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
++            if (!letter(name.front()))
++            {
++                return false;
++            }
++            return std::all_of(
++                name.begin(), name.end(), [&letter](char c) { return letter(c) || (c >= '0' && c <= '9'); });
++        }
++
++        std::string lua_string(std::string_view text)
++        {
++            std::string result = "\"";
++            for (const char c : text)
++            {
++                switch (c)
++                {
++                case '"':
++                    result += "\\\"";
++                    break;
++                case '\\':
++                    result += "\\\\";
++                    break;
++                case '\n':
++                    result += "\\n";
++                    break;
++                case '\r':
++                    result += "\\r";
++                    break;
++                case '\t':
++                    result += "\\t";
++                    break;
++                default:
++                    if (static_cast<unsigned char>(c) < 0x20)
++                    {
++                        char escaped[8];
++                        std::snprintf(escaped, sizeof(escaped), "\\%03u", static_cast<unsigned>(c));
++                        result += escaped;
++                    }
++                    else
++                    {
++                        result += c;
++                    }
++                    break;
++                }
++            }
++            result += '"';
++            return result;
++        }
++
++        std::string number_text(double value)
++        {
++            char text[32];
++            std::snprintf(text, sizeof(text), "%.17g", value);
++            return text;
++        }
++
++        // A literal's Lua: a boolean, a number, a text (when @p strings) or an array of three numbers.
++        std::optional<std::string> literal(const json& value, bool strings)
++        {
++            if (value.is_boolean())
++            {
++                return value.get<bool>() ? "true" : "false";
++            }
++            if (value.is_number())
++            {
++                const double number = value.get<double>();
++                if (!std::isfinite(number))
++                {
++                    return std::nullopt;
++                }
++                return number_text(number);
++            }
++            if (strings && value.is_string())
++            {
++                return lua_string(value.get<std::string>());
++            }
++            if (value.is_array() && value.size() == 3 &&
++                std::all_of(value.begin(), value.end(), [](const json& e) { return e.is_number(); }))
++            {
++                return "vec3(" + number_text(value[0].get<double>()) + ", " + number_text(value[1].get<double>()) +
++                       ", " + number_text(value[2].get<double>()) + ")";
++            }
++            return std::nullopt;
++        }
++
++        bool contains(std::span<const std::string_view> names, std::string_view name)
++        {
++            return std::find(names.begin(), names.end(), name) != names.end();
++        }
++
++        struct graph_node
++        {
++            std::string id;
++            const visual_script_node_type* type{nullptr};
++            const json* object{nullptr};
++        };
++
++        // The generator's state: the graph read, and what it has written.
++        class generator
++        {
++        public:
++            generator(std::string_view label, std::string& error) : m_label{label}, m_error{error} {}
++
++            std::optional<visual_script_program> run(std::string_view text);
++
++        private:
++            bool fail(std::string message)
++            {
++                m_error = std::move(message);
++                return false;
++            }
++
++            static std::string where(const graph_node& node)
++            {
++                return "node '" + node.id + "'";
++            }
++
++            bool read_variables(const json& document);
++            bool read_nodes(const json& document);
++            bool check_node(const graph_node& node);
++            const graph_node* find(std::string_view id) const;
++            std::string field_text(const graph_node& node, std::string_view field) const;
++            // The Lua expression of input @p input of @p node, or of @p fallback when it is left out.
++            bool input_expression(const graph_node& node,
++                                  std::string_view input,
++                                  std::string_view fallback,
++                                  std::string& expression);
++            bool reference_expression(const graph_node& from, std::string_view reference, std::string& expression);
++            bool data_expression(const graph_node& node, std::string_view output, std::string& expression);
++            // The call that runs what flow output @p output of @p node leads to, or empty when it leads nowhere.
++            std::string next_call(const graph_node& node, std::string_view output) const;
++            bool flow_body(const graph_node& node, std::string& body);
++            void write_prelude(std::string& lua) const;
++            bool write_hooks(std::string& lua);
++
++            std::string m_label;
++            std::string& m_error;
++            std::vector<visual_script_variable> m_variables;
++            std::vector<std::string> m_variable_defaults;
++            std::vector<graph_node> m_nodes;
++            std::map<std::string, std::size_t, std::less<>> m_by_id;
++            // The data nodes being expanded, to find a cycle.
++            std::set<std::string> m_expanding;
++            bool m_timers{false};
++        };
++
++        const graph_node* generator::find(std::string_view id) const
++        {
++            const auto found = m_by_id.find(id);
++            return found != m_by_id.end() ? &m_nodes[found->second] : nullptr;
++        }
++
++        std::string generator::field_text(const graph_node& node, std::string_view field) const
++        {
++            const auto found = node.object->find(std::string{field});
++            return found != node.object->end() && found->is_string() ? found->get<std::string>() : std::string{};
++        }
++
++        bool generator::read_variables(const json& document)
++        {
++            const auto found = document.find("variables");
++            if (found == document.end())
++            {
++                return true;
++            }
++            if (!found->is_array())
++            {
++                return fail("its variables are not an array");
++            }
++            for (const json& entry : *found)
++            {
++                if (!entry.is_object() || !entry.contains("name") || !entry["name"].is_string())
++                {
++                    return fail("a variable has no name");
++                }
++                visual_script_variable variable{entry["name"].get<std::string>(), {}};
++                const std::string where = "variable '" + variable.name + "'";
++                if (!identifier(variable.name) || reserved_name(variable.name))
++                {
++                    return fail(where + " is not an identifier, or is a name Lua or a script's self keeps");
++                }
++                if (std::any_of(m_variables.begin(),
++                                m_variables.end(),
++                                [&variable](const visual_script_variable& other)
++                                { return other.name == variable.name; }))
++                {
++                    return fail(where + " is declared twice");
++                }
++                variable.type = entry.value("type", std::string{});
++                if (!contains(variable_types, variable.type))
++                {
++                    return fail(where + " has the type '" + variable.type + "', not bool, number, string or vec3");
++                }
++                const json initial = entry.value("default", json{});
++                const bool fits = (variable.type == "bool" && initial.is_boolean()) ||
++                                  (variable.type == "number" && initial.is_number()) ||
++                                  (variable.type == "string" && initial.is_string()) ||
++                                  (variable.type == "vec3" && initial.is_array());
++                const std::optional<std::string> text = fits ? literal(initial, true) : std::nullopt;
++                if (!text.has_value())
++                {
++                    return fail(where + " has no default of its type");
++                }
++                m_variables.push_back(std::move(variable));
++                m_variable_defaults.push_back(*text);
++            }
++            return true;
++        }
++
++        bool generator::read_nodes(const json& document)
++        {
++            const auto found = document.find("nodes");
++            if (found == document.end() || !found->is_array())
++            {
++                return fail("its nodes are not an array");
++            }
++            for (const json& entry : *found)
++            {
++                if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_string())
++                {
++                    return fail("a node has no id");
++                }
++                graph_node node;
++                node.id = entry["id"].get<std::string>();
++                node.object = &entry;
++                if (!identifier(node.id))
++                {
++                    return fail(where(node) + " has an id that is not an identifier");
++                }
++                if (m_by_id.contains(node.id))
++                {
++                    return fail(where(node) + " is declared twice");
++                }
++                const std::string type = entry.value("type", std::string{});
++                node.type = find_visual_script_node_type(type);
++                if (node.type == nullptr)
++                {
++                    return fail(where(node) + " has the unknown type '" + type + "'");
++                }
++                m_by_id.emplace(node.id, m_nodes.size());
++                m_nodes.push_back(std::move(node));
++            }
++            for (const graph_node& node : m_nodes)
++            {
++                if (!check_node(node))
++                {
++                    return false;
++                }
++            }
++            return true;
++        }
++
++        bool generator::check_node(const graph_node& node)
++        {
++            const visual_script_node_type& type = *node.type;
++            for (const auto& [key, value] : node.object->items())
++            {
++                if (key == "id" || key == "type" || key == "editor" || key == "inputs" || key == "next")
++                {
++                    continue;
++                }
++                if (std::none_of(type.fields.begin(),
++                                 type.fields.end(),
++                                 [&key](const visual_script_field& field) { return field.name == key; }))
++                {
++                    return fail(where(node) + " has no field '" + key + "'");
++                }
++            }
++            for (const visual_script_field& field : type.fields)
++            {
++                const auto found = node.object->find(std::string{field.name});
++                if (found == node.object->end())
++                {
++                    return fail(where(node) + " has no " + std::string{field.name});
++                }
++                if (field.kind == field_kind::literal)
++                {
++                    if (!literal(*found, true).has_value())
++                    {
++                        return fail(where(node) + " has a value that is not a boolean, a number, a text or a vec3");
++                    }
++                    continue;
++                }
++                if (!found->is_string() || found->get<std::string>().empty())
++                {
++                    return fail(where(node) + " has no " + std::string{field.name} + " name");
++                }
++                if (field.kind == field_kind::variable)
++                {
++                    const std::string name = found->get<std::string>();
++                    if (std::none_of(m_variables.begin(),
++                                     m_variables.end(),
++                                     [&name](const visual_script_variable& v) { return v.name == name; }))
++                    {
++                        return fail(where(node) + " names the variable '" + name +
++                                    "', which the script does not declare");
++                    }
++                }
++            }
++            const json inputs = node.object->value("inputs", json::object());
++            if (!inputs.is_object())
++            {
++                return fail(where(node) + " has inputs that are not an object");
++            }
++            for (const auto& [key, value] : inputs.items())
++            {
++                if (!contains(type.inputs, key))
++                {
++                    return fail(where(node) + " has no input '" + key + "'");
++                }
++            }
++            for (std::size_t i = 0; i < type.required_inputs; ++i)
++            {
++                if (!inputs.contains(std::string{type.inputs[i]}))
++                {
++                    return fail(where(node) + " has no input '" + std::string{type.inputs[i]} + "'");
++                }
++            }
++            const json next = node.object->value("next", json::object());
++            if (!next.is_object())
++            {
++                return fail(where(node) + " has a next that is not an object");
++            }
++            for (const auto& [key, value] : next.items())
++            {
++                if (!contains(type.flow_outputs, key))
++                {
++                    return fail(where(node) + " has no flow output '" + key + "'");
++                }
++                if (value.is_null())
++                {
++                    continue;
++                }
++                const graph_node* target = value.is_string() ? find(value.get<std::string>()) : nullptr;
++                if (target == nullptr)
++                {
++                    return fail(where(node) + " runs " + value.dump() + " after '" + key + "', which is no node");
++                }
++                if (target->type->kind != kind::flow)
++                {
++                    return fail(where(node) + " runs node '" + target->id + "' after '" + key +
++                                "', which does not run: it is an event or computes a value");
++                }
++            }
++            return true;
++        }
++
++        bool
++        generator::reference_expression(const graph_node& from, std::string_view reference, std::string& expression)
++        {
++            const std::size_t dot = reference.find('.');
++            const std::string_view id = reference.substr(0, dot);
++            const graph_node* node = find(id);
++            if (node == nullptr)
++            {
++                return fail(where(from) + " reads '" + std::string{reference} + "', which names no node");
++            }
++            const std::span<const std::string_view> outputs = node->type->outputs;
++            if (outputs.empty())
++            {
++                return fail(where(from) + " reads node '" + node->id + "', which gives no value");
++            }
++            const std::string_view output = dot == std::string_view::npos ? outputs.front() : reference.substr(dot + 1);
++            if (!contains(outputs, output))
++            {
++                return fail(where(from) + " reads node '" + node->id + "', which has no output '" +
++                            std::string{output} + "'");
++            }
++            switch (node->type->kind)
++            {
++            case kind::event:
++                expression = "ctx[" + lua_string(node->id + "." + std::string{output}) + "]";
++                return true;
++            case kind::flow:
++                expression = "vs_data(self)[" + lua_string(node->id + "." + std::string{output}) + "]";
++                return true;
++            case kind::data:
++                return data_expression(*node, output, expression);
++            }
++            return false;
++        }
++
++        bool generator::input_expression(const graph_node& node,
++                                         std::string_view input,
++                                         std::string_view fallback,
++                                         std::string& expression)
++        {
++            const json inputs = node.object->value("inputs", json::object());
++            const auto found = inputs.find(std::string{input});
++            if (found == inputs.end() || found->is_null())
++            {
++                expression = std::string{fallback};
++                return true;
++            }
++            if (found->is_string())
++            {
++                return reference_expression(node, found->get<std::string>(), expression);
++            }
++            const std::optional<std::string> text = literal(*found, false);
++            if (!text.has_value())
++            {
++                return fail(where(node) + " has an input '" + std::string{input} +
++                            "' that is neither a node's value nor a boolean, a number or a vec3");
++            }
++            expression = *text;
++            return true;
++        }
++
++        bool generator::data_expression(const graph_node& node, std::string_view /*output*/, std::string& expression)
++        {
++            if (!m_expanding.insert(node.id).second)
++            {
++                return fail(where(node) + " reads its own value, through its inputs");
++            }
++            const std::string_view type = node.type->name;
++            std::string a;
++            std::string b;
++            std::string c;
++            bool ok = true;
++            const auto binary = [&](const char* op)
++            {
++                ok = input_expression(node, "a", "nil", a) && input_expression(node, "b", "nil", b);
++                expression = "(" + a + " " + op + " " + b + ")";
++            };
++            if (type == "get_variable")
++            {
++                expression = "self." + field_text(node, "variable");
++            }
++            else if (type == "constant")
++            {
++                expression = *literal((*node.object)["value"], true);
++            }
++            else if (type == "self")
++            {
++                expression = "self.node";
++            }
++            else if (type == "find_node")
++            {
++                ok = input_expression(node, "name", "nil", a);
++                expression = "vs_find(self, " + a + ")";
++            }
++            else if (type == "node_name")
++            {
++                ok = input_expression(node, "node", "self.node", a);
++                expression = "vs_name(" + a + ")";
++            }
++            else if (type == "node_position")
++            {
++                ok = input_expression(node, "node", "self.node", a);
++                expression = "vs_position(" + a + ")";
++            }
++            else if (type == "make_vec3")
++            {
++                ok = input_expression(node, "x", "0", a) && input_expression(node, "y", "0", b) &&
++                     input_expression(node, "z", "0", c);
++                expression = "vec3(" + a + ", " + b + ", " + c + ")";
++            }
++            else if (type == "equal")
++            {
++                binary("==");
++            }
++            else if (type == "not_equal")
++            {
++                binary("~=");
++            }
++            else if (type == "less")
++            {
++                binary("<");
++            }
++            else if (type == "greater")
++            {
++                binary(">");
++            }
++            else if (type == "and")
++            {
++                binary("and");
++            }
++            else if (type == "or")
++            {
++                binary("or");
++            }
++            else if (type == "not")
++            {
++                ok = input_expression(node, "x", "nil", a);
++                expression = "(not " + a + ")";
++            }
++            else if (type == "add")
++            {
++                binary("+");
++            }
++            else if (type == "subtract")
++            {
++                binary("-");
++            }
++            else if (type == "multiply")
++            {
++                binary("*");
++            }
++            else if (type == "divide")
++            {
++                binary("/");
++            }
++            else if (type == "vec3_length")
++            {
++                ok = input_expression(node, "x", "nil", a);
++                expression = a + ":length()";
++            }
++            m_expanding.erase(node.id);
++            return ok;
++        }
++
++        std::string generator::next_call(const graph_node& node, std::string_view output) const
++        {
++            const json next = node.object->value("next", json::object());
++            const auto found = next.find(std::string{output});
++            if (found == next.end() || !found->is_string())
++            {
++                return {};
++            }
++            return "n_" + found->get<std::string>() + "(self, ctx)";
++        }
++
++        bool generator::flow_body(const graph_node& node, std::string& body)
++        {
++            const std::string_view type = node.type->name;
++            const std::string key = lua_string(node.id);
++            const auto then = [&](std::string_view output)
++            {
++                const std::string call = next_call(node, output);
++                if (!call.empty())
++                {
++                    body += "    " + call + "\n";
++                }
++            };
++            std::string a;
++            std::string b;
++            std::string c;
++            if (type == "branch")
++            {
++                if (!input_expression(node, "condition", "false", a))
++                {
++                    return false;
++                }
++                const std::string yes = next_call(node, "true");
++                const std::string no = next_call(node, "false");
++                body += "    if " + a + " then\n";
++                body += yes.empty() ? "" : "        " + yes + "\n";
++                body += "    else\n";
++                body += no.empty() ? "" : "        " + no + "\n";
++                body += "    end\n";
++                return true;
++            }
++            if (type == "sequence")
++            {
++                for (const std::string_view output : node.type->flow_outputs)
++                {
++                    then(output);
++                }
++                return true;
++            }
++            if (type == "do_once")
++            {
++                body += "    local once = vs_state(self, \"once\")\n";
++                body += "    if once[" + key + "] then return end\n";
++                body += "    once[" + key + "] = true\n";
++                then("out");
++                return true;
++            }
++            if (type == "flip_flop")
++            {
++                const std::string slot = lua_string(node.id + ".is_a");
++                body += "    local data = vs_data(self)\n";
++                body += "    local is_a = not data[" + slot + "]\n";
++                body += "    data[" + slot + "] = is_a\n";
++                const std::string first = next_call(node, "a");
++                const std::string second = next_call(node, "b");
++                body += "    if is_a then\n";
++                body += first.empty() ? "" : "        " + first + "\n";
++                body += "    else\n";
++                body += second.empty() ? "" : "        " + second + "\n";
++                body += "    end\n";
++                return true;
++            }
++            if (type == "delay")
++            {
++                if (!input_expression(node, "seconds", "0", a))
++                {
++                    return false;
++                }
++                m_timers = true;
++                const std::string call = next_call(node, "out");
++                body +=
++                    "    vs_after(self, " + a + ", " +
++                    (call.empty() ? std::string{"nil"} : "n_" + node.object->at("next").at("out").get<std::string>()) +
++                    ", ctx)\n";
++                return true;
++            }
++            if (type == "set_variable")
++            {
++                if (!input_expression(node, "value", "nil", a))
++                {
++                    return false;
++                }
++                body += "    self." + field_text(node, "variable") + " = " + a + "\n";
++                then("out");
++                return true;
++            }
++            if (type == "set_active" || type == "set_position")
++            {
++                const bool active = type == "set_active";
++                if (!input_expression(node, "target", "nil", a) ||
++                    !input_expression(node, active ? "active" : "position", "nil", b))
++                {
++                    return false;
++                }
++                body += "    vs_target(self, " + a + ")." + (active ? "active" : "position") + " = " + b + "\n";
++                then("out");
++                return true;
++            }
++            if (type == "move_to")
++            {
++                if (!input_expression(node, "target", "nil", a) || !input_expression(node, "position", "nil", b) ||
++                    !input_expression(node, "seconds", "0", c))
++                {
++                    return false;
++                }
++                m_timers = true;
++                const json next = node.object->value("next", json::object());
++                const std::string completed = next.contains("completed") && next["completed"].is_string()
++                                                  ? "n_" + next["completed"].get<std::string>()
++                                                  : std::string{"nil"};
++                body += "    vs_move(self, vs_target(self, " + a + "), " + b + ", " + c + ", " + completed + ", ctx)\n";
++                then("out");
++                return true;
++            }
++            if (type == "emit_event")
++            {
++                if (!input_expression(node, "payload", "nil", a))
++                {
++                    return false;
++                }
++                body += "    events.emit(" + lua_string(field_text(node, "event")) + ", " + a + ")\n";
++                then("out");
++                return true;
++            }
++            if (type == "play_audio")
++            {
++                if (!input_expression(node, "target", "nil", a))
++                {
++                    return false;
++                }
++                body += "    local source = vs_target(self, " + a + "):audio_source()\n";
++                body += "    if source ~= nil then source:play() end\n";
++                then("out");
++                return true;
++            }
++            if (type == "log")
++            {
++                if (!input_expression(node, "message", "nil", a))
++                {
++                    return false;
++                }
++                body += "    log.info(" + lua_string(m_label + ": ") + " .. tostring(" + a + "))\n";
++                then("out");
++                return true;
++            }
++            return fail(where(node) + " has a type the generator does not run");
++        }
++
++        void generator::write_prelude(std::string& lua) const
++        {
++            lua += R"(local vs_script = {}
++
++-- The instance's table named name, made on first use.
++local function vs_state(self, name)
++    local key = "__vs_" .. name
++    local value = rawget(self, key)
++    if value == nil then
++        value = {}
++        rawset(self, key, value)
++    end
++    return value
++end
++
++-- Records that the node id ran, at the next step of the instance's count.
++local function vs_trace(self, id)
++    local step = (rawget(self, "__vs_step") or 0) + 1
++    rawset(self, "__vs_step", step)
++    vs_state(self, "trace")[id] = step
++end
++
++local function vs_data(self)
++    return vs_state(self, "data")
++end
++
++local function vs_target(self, node)
++    if node == nil then
++        return self.node
++    end
++    return node
++end
++
++local function vs_find(self, name)
++    if name == nil then
++        return nil
++    end
++    return self.node:scene():find(name)
++end
++
++local function vs_name(node)
++    if node == nil then
++        return nil
++    end
++    return node.name
++end
++
++local function vs_position(node)
++    if node == nil then
++        return nil
++    end
++    return node.position
++end
++)";
++            if (!m_timers)
++            {
++                return;
++            }
++            lua += R"(
++-- Runs run(self, ctx) after seconds of game time, from the frame's update.
++local function vs_after(self, seconds, run, ctx)
++    local timers = vs_state(self, "timers")
++    timers[#timers + 1] = { left = seconds, run = run, ctx = ctx }
++end
++
++-- Moves node to the local position to over seconds, then runs completed(self, ctx).
++local function vs_move(self, node, to, seconds, completed, ctx)
++    local timers = vs_state(self, "timers")
++    timers[#timers + 1] = { node = node, from = node.position, to = to, duration = seconds, elapsed = 0,
++                            run = completed, ctx = ctx }
++end
++
++local function vs_tick(self, dt)
++    local timers = rawget(self, "__vs_timers")
++    if timers == nil or #timers == 0 then
++        return
++    end
++    local due = {}
++    local kept = {}
++    for _, timer in ipairs(timers) do
++        local finished
++        if timer.node ~= nil then
++            timer.elapsed = timer.elapsed + dt
++            local t = 1
++            if timer.duration > 0 then
++                t = math.min(timer.elapsed / timer.duration, 1)
++            end
++            if timer.node:valid() then
++                timer.node.position = timer.from:lerp(timer.to, t)
++            end
++            finished = t >= 1
++        else
++            timer.left = timer.left - dt
++            finished = timer.left <= 0
++        end
++        if finished then
++            due[#due + 1] = timer
++        else
++            kept[#kept + 1] = timer
++        end
++    end
++    rawset(self, "__vs_timers", kept)
++    for _, timer in ipairs(due) do
++        if timer.run ~= nil then
++            timer.run(self, timer.ctx)
++        end
++    end
++end
++)";
++        }
++
++        bool generator::write_hooks(std::string& lua)
++        {
++            // Every event of a type, in the graph's order; an event whose out leads nowhere is traced alone.
++            const auto events_of = [this](std::string_view type)
++            {
++                std::vector<const graph_node*> found;
++                for (const graph_node& node : m_nodes)
++                {
++                    if (node.type->name == type)
++                    {
++                        found.push_back(&node);
++                    }
++                }
++                return found;
++            };
++            const auto fire = [this](const graph_node& event, std::string_view output, std::string_view value)
++            {
++                std::string text = "    do\n";
++                text += "        local ctx = {}\n";
++                if (!output.empty())
++                {
++                    text += "        ctx[" + lua_string(event.id + "." + std::string{output}) +
++                            "] = " + std::string{value} + "\n";
++                }
++                text += "        vs_trace(self, " + lua_string(event.id) + ")\n";
++                const std::string call = next_call(event, "out");
++                if (!call.empty())
++                {
++                    text += "        " + call + "\n";
++                }
++                text += "    end\n";
++                return text;
++            };
++
++            const std::vector<const graph_node*> starts = events_of("on_start");
++            const std::vector<const graph_node*> listeners = events_of("on_event");
++            if (!starts.empty() || !listeners.empty())
++            {
++                lua += "\nfunction vs_script:on_start()\n";
++                for (const graph_node* listener : listeners)
++                {
++                    lua += "    events.on(" + lua_string(field_text(*listener, "event")) + ", function(payload)\n";
++                    lua += "        local ctx = {}\n";
++                    lua += "        ctx[" + lua_string(listener->id + ".payload") + "] = payload\n";
++                    lua += "        vs_trace(self, " + lua_string(listener->id) + ")\n";
++                    const std::string call = next_call(*listener, "out");
++                    if (!call.empty())
++                    {
++                        lua += "        " + call + "\n";
++                    }
++                    lua += "    end)\n";
++                }
++                for (const graph_node* start : starts)
++                {
++                    lua += fire(*start, {}, {});
++                }
++                lua += "end\n";
++            }
++            const std::vector<const graph_node*> updates = events_of("on_update");
++            if (!updates.empty() || m_timers)
++            {
++                lua += "\nfunction vs_script:on_update(dt)\n";
++                if (m_timers)
++                {
++                    lua += "    vs_tick(self, dt)\n";
++                }
++                for (const graph_node* update : updates)
++                {
++                    lua += fire(*update, "dt", "dt");
++                }
++                lua += "end\n";
++            }
++            static constexpr std::array<std::pair<std::string_view, std::string_view>, 3> contacts{{
++                {"on_trigger_enter", "other"},
++                {"on_trigger_exit", "other"},
++                {"on_collision_enter", "other"},
++            }};
++            for (const auto& [hook, argument] : contacts)
++            {
++                const std::vector<const graph_node*> found = events_of(hook);
++                if (found.empty())
++                {
++                    continue;
++                }
++                lua += "\nfunction vs_script:" + std::string{hook} + "(" + std::string{argument} + ")\n";
++                for (const graph_node* event : found)
++                {
++                    lua += fire(*event, "other", argument);
++                }
++                lua += "end\n";
++            }
++            return true;
++        }
++
++        std::optional<visual_script_program> generator::run(std::string_view text)
++        {
++            const json document = json::parse(text, nullptr, false);
++            if (document.is_discarded() || !document.is_object())
++            {
++                fail("it is not JSON");
++                return std::nullopt;
++            }
++            if (document.value("format", std::string{}) != "alphaengine.visual_script")
++            {
++                fail("it is not a visual script (its format is not \"alphaengine.visual_script\")");
++                return std::nullopt;
++            }
++            if (document.value("version", 0) != 1)
++            {
++                fail("its version is not 1");
++                return std::nullopt;
++            }
++            for (const auto& [key, value] : document.items())
++            {
++                if (key != "format" && key != "version" && key != "variables" && key != "nodes" && key != "editor")
++                {
++                    fail("it has the unknown field '" + key + "'");
++                    return std::nullopt;
++                }
++            }
++            if (!read_variables(document) || !read_nodes(document))
++            {
++                return std::nullopt;
++            }
++
++            // The flow nodes' functions, declared first so any may run any other.
++            std::string functions;
++            std::string declared;
++            for (const graph_node& node : m_nodes)
++            {
++                if (node.type->kind != kind::flow)
++                {
++                    continue;
++                }
++                std::string body;
++                if (!flow_body(node, body))
++                {
++                    return std::nullopt;
++                }
++                declared += "local n_" + node.id + "\n";
++                functions += "\n-- " + std::string{node.type->name} + "\n";
++                functions += "n_" + node.id + " = function(self, ctx)\n";
++                functions += "    vs_trace(self, " + lua_string(node.id) + ")\n";
++                functions += body;
++                functions += "end\n";
++            }
++            // The data nodes no flow reads are checked too, so an error in one is reported.
++            for (const graph_node& node : m_nodes)
++            {
++                std::string unused;
++                if (node.type->kind == kind::data && !data_expression(node, node.type->outputs.front(), unused))
++                {
++                    return std::nullopt;
++                }
++            }
++
++            std::string lua = "-- Generated from the visual script " + m_label + "; edits are lost.\n";
++            write_prelude(lua);
++            lua += "\nvs_script.properties = {\n";
++            for (std::size_t i = 0; i < m_variables.size(); ++i)
++            {
++                lua += "    " + m_variables[i].name + " = " + m_variable_defaults[i] + ",\n";
++            }
++            lua += "}\n\n";
++            lua += declared;
++            lua += functions;
++            if (!write_hooks(lua))
++            {
++                return std::nullopt;
++            }
++            lua += "\nreturn vs_script\n";
++            return visual_script_program{std::move(lua), std::move(m_variables)};
++        }
++    } // namespace
++
++    bool is_visual_script_path(std::string_view path) noexcept
++    {
++        if (path.size() < visual_script_extension.size())
++        {
++            return false;
++        }
++        const std::string_view ending = path.substr(path.size() - visual_script_extension.size());
++        return std::equal(ending.begin(),
++                          ending.end(),
++                          visual_script_extension.begin(),
++                          [](char a, char b)
++                          {
++                              const auto lower = [](char c)
++                              { return (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c; };
++                              return lower(a) == b;
++                          });
++    }
++
++    std::span<const visual_script_node_type> visual_script_node_types() noexcept
++    {
++        return node_types;
++    }
++
++    const visual_script_node_type* find_visual_script_node_type(std::string_view name) noexcept
++    {
++        const auto found = std::find_if(node_types.begin(),
++                                        node_types.end(),
++                                        [name](const visual_script_node_type& type) { return type.name == name; });
++        return found != node_types.end() ? &*found : nullptr;
++    }
++
++    std::span<const std::string_view> visual_script_variable_types() noexcept
++    {
++        return variable_types;
++    }
++
++    std::optional<visual_script_program>
++    generate_visual_script(std::string_view text, std::string_view label, std::string& error)
++    {
++        generator gen{label, error};
++        return gen.run(text);
++    }
++} // namespace assets
+diff --git a/assets/visual_script.hpp b/assets/visual_script.hpp
+new file mode 100644
+index 00000000..45dcb1ed
+--- /dev/null
++++ b/assets/visual_script.hpp
+@@ -0,0 +1,211 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2015-2026 Tomislav Radanovic
++
++/**
++ * @file visual_script.hpp
++ * @brief A visual script: a node behaviour described as a graph of events,
++ *        flow and data, from which the Lua of a script is generated.
++ *
++ * A visual script is a JSON file whose name ends in @c .vscript.json (the
++ * asset database lists it under the @c visual_script importer). It runs as
++ * a Lua script does: attached to a node as a @c runtime::lua_behavior with
++ * its path, the script host generates its Lua as it loads it, so it is
++ * saved in a scene, reloaded when its file changes and limited as any
++ * script is (runtime/scripting/script_host.hpp):
++ * @code{.json}
++ * {
++ *     "format": "alphaengine.visual_script",
++ *     "version": 1,
++ *     "variables": [ { "name": "open", "type": "bool", "default": false } ],
++ *     "nodes": [
++ *         { "id": "enter", "type": "on_trigger_enter", "next": { "out": "is_player" } },
++ *         { "id": "player", "type": "constant", "value": "player" },
++ *         { "id": "other_name", "type": "node_name", "inputs": { "node": "enter.other" } },
++ *         { "id": "named", "type": "equal", "inputs": { "a": "other_name", "b": "player" } },
++ *         { "id": "is_player", "type": "branch", "inputs": { "condition": "named" }, "next": { "true": "toggle" } },
++ *         { "id": "toggle", "type": "emit_event", "event": "door_toggle" }
++ *     ]
++ * }
++ * @endcode
++ *
++ * Its @c variables are the script's properties (runtime/scripting/
++ * lua_behavior.hpp): a scene saves them and the editor's Inspector edits
++ * them. A variable has a @c name (an identifier), a @c type (@c bool,
++ * @c number, @c string or @c vec3) and a @c default of that type (a
++ * @c vec3 as an array of three).
++ *
++ * A node has an @c id (an identifier, unique in the graph), a @c type, the
++ * fields its type takes, its @c inputs and, for a node that runs, the node
++ * each of its flow outputs runs next (@c next, at most one node per
++ * output; a @c sequence runs several in turn). An @c "editor" field, at
++ * the top level or in a node, is left for the tools and never read here.
++ *
++ * **Events** start a flow: each runs the node its @c out names when its
++ * hook is called, @c on_start once the node starts, @c on_update every
++ * frame, @c on_trigger_enter and @c on_trigger_exit when a node overlaps
++ * or leaves the node's trigger, @c on_collision_enter when its body
++ * touches another, and @c on_event when another script emits the event
++ * its @c event field names (@c events.emit, or an @c emit_event node).
++ * **Flow** nodes run when the node before them names them, and their
++ * **data** inputs are computed as they run. **Data** nodes have no flow:
++ * each value is computed where an input reads it.
++ *
++ * An input is a node's value by its id, with one of the node's outputs
++ * after a dot when it has several (@c "enter.other"; the first output when
++ * it is left out), or a literal: a boolean, a number, or an array of three
++ * numbers (a @c vec3). A string is never a literal, since it names a node:
++ * a text is a @c constant node's value. An event's outputs (the node it
++ * met, the frame's delta, an event's payload) hold in the flow that event
++ * started, and are @c nil elsewhere.
++ *
++ * | type | fields | inputs | flow outputs | data outputs |
++ * |------|--------|--------|--------------|--------------|
++ * | @c on_start | | | @c out | |
++ * | @c on_update | | | @c out | @c dt |
++ * | @c on_trigger_enter, @c on_trigger_exit, @c on_collision_enter | | | @c out | @c other |
++ * | @c on_event | @c event | | @c out | @c payload |
++ * | @c branch | | @c condition | @c true, @c false | |
++ * | @c sequence | | | @c first, @c second, @c third, @c fourth | |
++ * | @c do_once | | | @c out | |
++ * | @c flip_flop | | | @c a, @c b | @c is_a |
++ * | @c delay | | @c seconds | @c out | |
++ * | @c set_variable | @c variable | @c value | @c out | |
++ * | @c set_active | | @c target, @c active | @c out | |
++ * | @c set_position | | @c target, @c position | @c out | |
++ * | @c move_to | | @c target, @c position, @c seconds | @c out, @c completed | |
++ * | @c emit_event | @c event | @c payload | @c out | |
++ * | @c play_audio | | @c target | @c out | |
++ * | @c log | | @c message | @c out | |
++ * | @c get_variable | @c variable | | | @c value |
++ * | @c constant | @c value | | | @c value |
++ * | @c self | | | | @c node |
++ * | @c find_node | | @c name | | @c node |
++ * | @c node_name | | @c node | | @c name |
++ * | @c node_position | | @c node | | @c position |
++ * | @c make_vec3 | | @c x, @c y, @c z | | @c value |
++ * | @c equal, @c not_equal, @c less, @c greater | | @c a, @c b | | @c value |
++ * | @c and, @c or | | @c a, @c b | | @c value |
++ * | @c not | | @c x | | @c value |
++ * | @c add, @c subtract, @c multiply, @c divide | | @c a, @c b | | @c value |
++ * | @c vec3_length | | @c x | | @c value |
++ *
++ * A @c target input left out is the script's own node, as is a @c node
++ * input of @c node_name or @c node_position; @c find_node finds
++ * a node by name in the script's scene. @c do_once runs on the first time
++ * only; @c flip_flop runs @c a, then @c b, in turn, and @c is_a says which
++ * ran last. @c delay runs @c out after @c seconds of game time, and
++ * @c move_to moves @c target to the local @c position over @c seconds,
++ * running @c out at once and @c completed once it arrives; both carry on
++ * from the frame's update. @c set_variable writes a variable, which
++ * @c get_variable and the Inspector read. @c log writes @c message to the
++ * engine's log, with the script's path.
++ *
++ * **Debugging.** The generated Lua records, in each instance, the step at
++ * which each node of a flow last ran, which a tool reads back while the
++ * game plays (@c runtime::lua_behavior::read_visual_script_trace), with
++ * the variables (its properties).
++ */
++
++#pragma once
++
++#include <cstddef>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <core/export.hpp>
++
++namespace assets
++{
++    /** @brief The ending of a visual script's file name. */
++    inline constexpr std::string_view visual_script_extension = ".vscript.json";
++
++    /** @brief Whether @p path names a visual script, by its @c .vscript.json ending. */
++    ALPHA_API bool is_visual_script_path(std::string_view path) noexcept;
++
++    /** @brief What a node type is to the graph: what starts a flow, what runs in one, what computes a value. */
++    enum class visual_script_node_kind
++    {
++        event,
++        flow,
++        data,
++    };
++
++    /** @brief What a field of a node type holds. */
++    enum class visual_script_field_kind
++    {
++        /** @brief An event's name. */
++        event,
++        /** @brief One of the graph's variables, by name. */
++        variable,
++        /** @brief A literal: a boolean, a number, a text or an array of three numbers. */
++        literal,
++    };
++
++    /** @brief One field a node type takes. */
++    struct visual_script_field
++    {
++        std::string_view name;
++        visual_script_field_kind kind{visual_script_field_kind::literal};
++    };
++
++    /** @brief One type of node: its name, what it is, and its fields, inputs and outputs. */
++    struct visual_script_node_type
++    {
++        std::string_view name;
++        visual_script_node_kind kind{visual_script_node_kind::data};
++        /** @brief The menu group a tool lists it under. */
++        std::string_view category;
++        std::span<const visual_script_field> fields;
++        /** @brief The data inputs, in the order a tool draws them. */
++        std::span<const std::string_view> inputs;
++        /** @brief How many of @ref inputs the node needs; the rest it may go without. */
++        std::size_t required_inputs{0};
++        /** @brief The flow outputs; an event's or a flow node's, the first the one an editor joins first. */
++        std::span<const std::string_view> flow_outputs;
++        /** @brief The data outputs, the first the one an input names by the node's id alone. */
++        std::span<const std::string_view> outputs;
++    };
++
++    /** @brief Every node type a visual script has, in menu order. */
++    ALPHA_API std::span<const visual_script_node_type> visual_script_node_types() noexcept;
++
++    /** @brief The node type named @p name, or null. */
++    ALPHA_API const visual_script_node_type* find_visual_script_node_type(std::string_view name) noexcept;
++
++    /** @brief The types a variable may have, in the order a tool lists them. */
++    ALPHA_API std::span<const std::string_view> visual_script_variable_types() noexcept;
++
++    /** @brief One variable of a visual script, as its script's property. */
++    struct visual_script_variable
++    {
++        std::string name;
++        /** @brief @c bool, @c number, @c string or @c vec3. */
++        std::string type;
++    };
++
++    /** @brief What a visual script generates: its Lua and its variables. */
++    struct visual_script_program
++    {
++        /** @brief The Lua of the script: a chunk that returns its class, as a @c .lua script does. */
++        std::string source;
++        std::vector<visual_script_variable> variables;
++    };
++
++    /**
++     * @brief Generates the Lua of the visual script @p text, the JSON of a
++     *        @c .vscript.json file, named @p label (its path) in the
++     *        source and in a message.
++     * @return The program, or @c std::nullopt with the reason in @p error,
++     *         which names the node at fault as @c "node 'id'" or the
++     *         variable as @c "variable 'name'": not a visual script's JSON,
++     *         an unknown node type, field or input, a missing field or
++     *         required input, an input or a @c next naming no node or no
++     *         such output, a flow output into a node that does not run, a
++     *         data cycle, or an invalid name or default.
++     */
++    ALPHA_API std::optional<visual_script_program>
++    generate_visual_script(std::string_view text, std::string_view label, std::string& error);
++} // namespace assets
+diff --git a/runtime/CLAUDE.md b/runtime/CLAUDE.md
+index 42d04144..f2fe34a6 100644
+--- a/runtime/CLAUDE.md
++++ b/runtime/CLAUDE.md
+@@ -23,5 +23,5 @@ While the time scale is 0 the fixed steps do not run, and neither do the physics
+ 
+ - **Add a component:** any default- and copy/move-constructible struct works with no registration to exist on a node; give it an `on_update(node&)` method for per-frame logic (or `on_fixed_update(node&)` for per-fixed-step logic) and, when it must run before or after the behaviours or another type, a `static constexpr int update_order` (`runtime/component.hpp`), attach it with `node::add_component<C>(value)`, and register it (`registry.register_component<C>("name")`, `runtime/reflection.hpp`) with its fields: what scene files save and load, and what `scene::clone` copies (each field at its C++ type, so a shared mesh or clip stays shared; a field with no data form is a `handle`, copied but never saved): an engine component in `runtime::register_component_types` (`runtime/components/component_types.cpp`), a game module's in its `REFLECT_TYPES()` block. An unregistered type is cloned through its `clone()` or its copy constructor.
+ - **Draw debug geometry:** call the `rendering_engine::debug_draw` functions (`rendering_engine/debug_draw/debug_draw.hpp`) every frame the geometry should show — from a behaviour with `*owner().scene()->world()`, from a tool with `renderer->world()` — or once with a duration; they cost nothing outside tools builds.
+-- **Add a script:** attach `runtime::add_behavior<runtime::lua_behavior>(node, *services.scripts, "scripts/foo.lua")`; the script, read through the VFS, returns a table implementing any of `on_start`, `on_enable`, `on_disable`, `on_fixed_update(dt)`, `on_update(dt)`, `on_destroy` (`dt` in seconds of game time), and reads the clock through the `time` global (`time.delta`, `time.scale`, `time.paused`, ...). A function a usertype offers (a method, or a function of its type table such as `vec3.cross`) is bound through `runtime::scripting::function_member` (`runtime/scripting/lua_state.hpp`), which makes the Lua function once, so a lookup allocates nothing and a script cannot replace it through a value. A binding added to the API is documented in `runtime/scripting/lua_behavior.hpp` and declared in `runtime/scripting/api.lua`, the Lua language server stub editors autocomplete from (the repository's `.luarc.json` points at it); `alpha_tests` fails when a global table's entry is missing from the stub, or the stub declares a function the host does not bind.
++- **Add a script:** attach `runtime::add_behavior<runtime::lua_behavior>(node, *services.scripts, "scripts/foo.lua")`, or a visual script's `.vscript.json` (assets/visual_script.hpp), whose Lua the host generates as it loads it, so it runs, saves and reloads as a Lua script does, and whose instance's record of the nodes it ran a tool reads with `lua_behavior::read_visual_script_trace`; the script, read through the VFS, returns a table implementing any of `on_start`, `on_enable`, `on_disable`, `on_fixed_update(dt)`, `on_update(dt)`, `on_destroy` (`dt` in seconds of game time), and reads the clock through the `time` global (`time.delta`, `time.scale`, `time.paused`, ...). A function a usertype offers (a method, or a function of its type table such as `vec3.cross`) is bound through `runtime::scripting::function_member` (`runtime/scripting/lua_state.hpp`), which makes the Lua function once, so a lookup allocates nothing and a script cannot replace it through a value. A binding added to the API is documented in `runtime/scripting/lua_behavior.hpp` and declared in `runtime/scripting/api.lua`, the Lua language server stub editors autocomplete from (the repository's `.luarc.json` points at it); `alpha_tests` fails when a global table's entry is missing from the stub, or the stub declares a function the host does not bind.
+ - **Add a system:** `services().systems->add(runtime::stage::update, "name", [](const runtime::frame_time& time) { ... }, {.order = ..., .while_paused = ...})` (`runtime/scheduler.hpp`) from whatever owns the logic, a behaviour say, which keeps the returned `runtime::system_registration`: the system runs once per frame (once per fixed step in a fixed stage) until the registration goes. Place it relative to the engine's systems with an order from `runtime::engine_order`; a system that must keep running while the game is paused (a tool, UI) sets `while_paused`.
+diff --git a/runtime/scripting/lua_behavior.cpp b/runtime/scripting/lua_behavior.cpp
+index c9939dcd..636acd9a 100644
+--- a/runtime/scripting/lua_behavior.cpp
++++ b/runtime/scripting/lua_behavior.cpp
+@@ -10,6 +10,7 @@
+ #include <filesystem>
+ #include <utility>
+ 
++#include <assets/visual_script.hpp>
+ #include <core/log.hpp>
+ #include <core/os/os.hpp>
+ #include <runtime/components/behavior_component.hpp>
+@@ -329,6 +330,35 @@ std::optional<runtime::field_value> runtime::lua_behavior::property(std::string_
+     return scripting::to_field_value(property->initial, *property);
+ }
+ 
++std::optional<runtime::visual_script_trace> runtime::lua_behavior::read_visual_script_trace() const
++{
++    if (!is_loaded() || !assets::is_visual_script_path(m_script))
++    {
++        return std::nullopt;
++    }
++    // The generated script keeps its record in self under names a script's
++    // own fields cannot take (assets/visual_script.cpp).
++    const sol::table& self = m_instance->self;
++    visual_script_trace trace;
++    if (const sol::optional<double> step = self.raw_get<sol::optional<double>>("__vs_step"); step.has_value())
++    {
++        trace.step = static_cast<std::uint64_t>(*step);
++    }
++    if (const sol::optional<sol::table> nodes = self.raw_get<sol::optional<sol::table>>("__vs_trace");
++        nodes.has_value())
++    {
++        for (const auto& [key, value] : *nodes)
++        {
++            if (key.get_type() == sol::type::string && value.get_type() == sol::type::number)
++            {
++                trace.nodes.emplace_back(key.as<std::string>(), static_cast<std::uint64_t>(value.as<double>()));
++            }
++        }
++        std::sort(trace.nodes.begin(), trace.nodes.end());
++    }
++    return trace;
++}
++
+ bool runtime::lua_behavior::set_property(std::string_view name, const field_value& value)
+ {
+     if (!is_loaded())
+diff --git a/runtime/scripting/lua_behavior.hpp b/runtime/scripting/lua_behavior.hpp
+index 74f505c1..476080cb 100644
+--- a/runtime/scripting/lua_behavior.hpp
++++ b/runtime/scripting/lua_behavior.hpp
+@@ -14,7 +14,10 @@
+  * runtime::add_behavior<runtime::lua_behavior>(prop, *services.scripts, "scripts/bob.lua");
+  * @endcode
+  *
+- * **The script** is a file read through the VFS. It returns a table — the
++ * **The script** is a file read through the VFS, or a visual script, a
++ * graph of events, flow and data (a @c .vscript.json file,
++ * assets/visual_script.hpp) whose Lua the host generates as it loads it
++ * and which runs as the rest of this file says. It returns a table — the
+  * script's class — with any of the hooks @c on_start, @c on_enable,
+  * @c on_disable, @c on_fixed_update(dt), @c on_update(dt) and
+  * @c on_destroy, each called with @c self, when and as often as the native
+@@ -590,6 +593,7 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <utility>
+ #include <vector>
+ 
+ #include <core/export.hpp>
+@@ -599,6 +603,15 @@
+ 
+ namespace runtime
+ {
++    /** @brief What a visual script's instance has run: see @ref lua_behavior::read_visual_script_trace. */
++    struct visual_script_trace
++    {
++        /** @brief How many nodes the instance has run, the step the latest one ran at. */
++        std::uint64_t step{0};
++        /** @brief Each node that has run, by id, with the step it last ran at. */
++        std::vector<std::pair<std::string, std::uint64_t>> nodes;
++    };
++
+     /**
+      * @brief A behaviour that runs a Lua script; see the file notes.
+      *
+@@ -669,6 +682,16 @@ namespace runtime
+          */
+         std::optional<field_value> property(std::string_view name) const;
+ 
++        /**
++         * @brief What the visual script this behaviour runs
++         *        (assets/visual_script.hpp) has run: the instance's step
++         *        count and the step at which each node of a flow last ran
++         *        (an event when it fired), for a tool to show while the game
++         *        plays; @c std::nullopt when it runs no visual script, or
++         *        none that has loaded. Its variables are its properties.
++         */
++        std::optional<visual_script_trace> read_visual_script_trace() const;
++
+         /**
+          * @brief Writes @p value into the property @p name of @c self; false
+          *        when there is no such property or @p value is of another
+diff --git a/runtime/scripting/script_host.cpp b/runtime/scripting/script_host.cpp
+index 40446772..35e268b1 100644
+--- a/runtime/scripting/script_host.cpp
++++ b/runtime/scripting/script_host.cpp
+@@ -10,12 +10,14 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
++#include <optional>
+ #include <stdexcept>
+ #include <string_view>
+ #include <system_error>
+ #include <utility>
+ 
+ #include <alpha/config.hpp>
++#include <assets/visual_script.hpp>
+ #include <core/log.hpp>
+ #include <core/math/math.hpp>
+ #include <core/memory_tracking.hpp>
+@@ -639,6 +641,18 @@ bool runtime::script_host::state::load(scripting::script_class& script)
+         LOG_ERR("script '%s' did not load: %s", script.path.c_str(), error.c_str());
+         return false;
+     }
++    // A visual script is a graph, whose Lua is generated here, as it is
++    // loaded, so it reloads as its file changes as any script does.
++    if (assets::is_visual_script_path(script.path))
++    {
++        std::optional<assets::visual_script_program> program = assets::generate_visual_script(text, script.path, error);
++        if (!program.has_value())
++        {
++            LOG_ERR("script '%s' did not load: %s", script.path.c_str(), error.c_str());
++            return false;
++        }
++        text = std::move(program->source);
++    }
+     // Editors may save a UTF-8 byte-order mark, which the Lua parser rejects.
+     constexpr std::string_view k_byte_order_mark = "\xEF\xBB\xBF";
+     const std::size_t skip = std::string_view{text}.starts_with(k_byte_order_mark) ? k_byte_order_mark.size() : 0;
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index c9cbfdba..c969543b 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -46,6 +46,7 @@ target_sources(alpha_tests PRIVATE
+     assets/reflection_capture_tests.cpp
+     assets/skin_bounds_tests.cpp
+     assets/texture_decode_tests.cpp
++    assets/visual_script_tests.cpp
+     core/async_io_tests.cpp
+     core/dense_pool_tests.cpp
+     core/event_bus_tests.cpp
+diff --git a/tests/assets/visual_script_tests.cpp b/tests/assets/visual_script_tests.cpp
+new file mode 100644
+index 00000000..1abeae75
+--- /dev/null
++++ b/tests/assets/visual_script_tests.cpp
+@@ -0,0 +1,196 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2015-2026 Tomislav Radanovic
++
++#include <doctest/doctest.h>
++
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include <nlohmann/json.hpp>
++
++#include <assets/asset_database.hpp>
++#include <assets/visual_script.hpp>
++#include <tests/support/test_support.hpp>
++
++namespace
++{
++    using json = nlohmann::json;
++
++    // A switch: a node entering its trigger whose name is the variable's toggles the door, once a second's delay
++    // has passed.
++    constexpr std::string_view switch_graph = R"({
++        "format": "alphaengine.visual_script",
++        "version": 1,
++        "variables": [
++            { "name": "presses", "type": "number", "default": 0 },
++            { "name": "who", "type": "string", "default": "player" },
++            { "name": "offset", "type": "vec3", "default": [0, 0, 2] },
++            { "name": "armed", "type": "bool", "default": true }
++        ],
++        "editor": { "zoom": 1 },
++        "nodes": [
++            { "id": "enter", "type": "on_trigger_enter", "next": { "out": "is_player" }, "editor": { "x": 10 } },
++            { "id": "other_name", "type": "node_name", "inputs": { "node": "enter.other" } },
++            { "id": "who", "type": "get_variable", "variable": "who" },
++            { "id": "named", "type": "equal", "inputs": { "a": "other_name", "b": "who" } },
++            { "id": "is_player", "type": "branch", "inputs": { "condition": "named" }, "next": { "true": "count" } },
++            { "id": "presses", "type": "get_variable", "variable": "presses" },
++            { "id": "one_more", "type": "add", "inputs": { "a": "presses", "b": 1 } },
++            { "id": "count", "type": "set_variable", "variable": "presses", "inputs": { "value": "one_more" },
++              "next": { "out": "wait" } },
++            { "id": "wait", "type": "delay", "inputs": { "seconds": 1 }, "next": { "out": "toggle" } },
++            { "id": "toggle", "type": "emit_event", "event": "door_toggle" }
++        ]
++    })";
++
++    // @p nodes as the nodes of a graph with the variable @c flag.
++    std::string graph_of(const json& nodes)
++    {
++        return json{{"format", "alphaengine.visual_script"},
++                    {"version", 1},
++                    {"variables", json::array({json{{"name", "flag"}, {"type", "bool"}, {"default", false}}})},
++                    {"nodes", nodes}}
++            .dump();
++    }
++
++    std::string error_of(const json& nodes)
++    {
++        std::string error;
++        CHECK_FALSE(assets::generate_visual_script(graph_of(nodes), "test.vscript.json", error).has_value());
++        return error;
++    }
++} // namespace
++
++TEST_CASE("visual script: a graph generates a script whose properties are its variables and hooks its events")
++{
++    std::string error;
++    const std::optional<assets::visual_script_program> program =
++        assets::generate_visual_script(switch_graph, "scripts/switch.vscript.json", error);
++    REQUIRE_MESSAGE(program.has_value(), error);
++    REQUIRE(program->variables.size() == 4);
++    CHECK(program->variables[0].name == "presses");
++    CHECK(program->variables[3].type == "bool");
++    const std::string& lua = program->source;
++    CHECK(lua.find("scripts/switch.vscript.json") != std::string::npos);
++    CHECK(lua.find("offset = vec3(0, 0, 2)") != std::string::npos);
++    CHECK(lua.find("who = \"player\"") != std::string::npos);
++    CHECK(lua.find("function vs_script:on_trigger_enter(other)") != std::string::npos);
++    // The delay is carried on from the update, which the graph does not hook itself.
++    CHECK(lua.find("function vs_script:on_update(dt)") != std::string::npos);
++    CHECK(lua.find("vs_tick(self, dt)") != std::string::npos);
++    CHECK(lua.find("events.emit(\"door_toggle\", nil)") != std::string::npos);
++    CHECK(lua.find("self.presses = (self.presses + 1)") != std::string::npos);
++    CHECK(lua.find("return vs_script") != std::string::npos);
++    // A graph with no timer carries none of their code.
++    const std::optional<assets::visual_script_program> plain = assets::generate_visual_script(
++        graph_of(json::array({json{{"id", "start"}, {"type", "on_start"}}})), "plain.vscript.json", error);
++    REQUIRE_MESSAGE(plain.has_value(), error);
++    CHECK(plain->source.find("vs_tick") == std::string::npos);
++}
++
++TEST_CASE("visual script: every node type is one the generator knows, and their names and ports are identifiers")
++{
++    CHECK(assets::visual_script_node_types().size() == 37);
++    CHECK(assets::visual_script_variable_types().size() == 4);
++    CHECK(assets::find_visual_script_node_type("teleport") == nullptr);
++    const assets::visual_script_node_type* move = assets::find_visual_script_node_type("move_to");
++    REQUIRE(move != nullptr);
++    CHECK(move->kind == assets::visual_script_node_kind::flow);
++    CHECK(move->required_inputs == 2);
++    CHECK(move->flow_outputs.size() == 2);
++
++    for (const assets::visual_script_node_type& type : assets::visual_script_node_types())
++    {
++        CAPTURE(type.name);
++        CHECK(type.required_inputs <= type.inputs.size());
++        if (type.kind == assets::visual_script_node_kind::data)
++        {
++            CHECK(type.flow_outputs.empty());
++            CHECK_FALSE(type.outputs.empty());
++        }
++        else
++        {
++            CHECK_FALSE(type.flow_outputs.empty());
++        }
++        // The node alone, given every field and input it takes, generates.
++        json node{{"id", "probe"}, {"type", std::string{type.name}}};
++        for (const assets::visual_script_field& field : type.fields)
++        {
++            node[std::string{field.name}] = field.kind == assets::visual_script_field_kind::variable ? "flag" : "name";
++        }
++        json inputs = json::object();
++        for (const std::string_view input : type.inputs)
++        {
++            inputs[std::string{input}] = 1;
++        }
++        node["inputs"] = inputs;
++        std::string error;
++        CHECK_MESSAGE(
++            assets::generate_visual_script(graph_of(json::array({node})), "probe.vscript.json", error).has_value(),
++            error);
++    }
++}
++
++TEST_CASE("visual script: an error names the node or the variable at fault")
++{
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "teleport"}}})).find("node 'a'") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "branch"}}})).find("no input 'condition'") !=
++          std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "on_start"}, {"next", {{"out", "nowhere"}}}}}))
++              .find("which is no node") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "on_start"}, {"next", {{"out", "b"}}}},
++                                json{{"id", "b"}, {"type", "on_update"}}}))
++              .find("does not run") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "on_start"}, {"next", {{"later", "a"}}}}}))
++              .find("no flow output 'later'") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "get_variable"}, {"variable", "missing"}}}))
++              .find("which the script does not declare") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "not"}, {"inputs", {{"x", "b"}}}},
++                                json{{"id", "b"}, {"type", "not"}, {"inputs", {{"x", "a"}}}}}))
++              .find("reads its own value") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "not"}, {"inputs", {{"x", "a.nothing"}}}}}))
++              .find("has no output 'nothing'") != std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "on_start"}, {"colour", 1}}})).find("no field 'colour'") !=
++          std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "1st"}, {"type", "on_start"}}})).find("not an identifier") !=
++          std::string::npos);
++    CHECK(error_of(json::array({json{{"id", "a"}, {"type", "on_start"}}, json{{"id", "a"}, {"type", "on_start"}}}))
++              .find("declared twice") != std::string::npos);
++
++    std::string error;
++    CHECK_FALSE(assets::generate_visual_script(
++                    R"({"format": "alphaengine.visual_script", "version": 1, "nodes": [],
++                        "variables": [{"name": "node", "type": "bool", "default": false}]})",
++                    "test.vscript.json",
++                    error)
++                    .has_value());
++    CHECK(error.find("variable 'node'") != std::string::npos);
++    CHECK_FALSE(assets::generate_visual_script(
++                    R"({"format": "alphaengine.visual_script", "version": 1, "nodes": [],
++                        "variables": [{"name": "speed", "type": "number", "default": "fast"}]})",
++                    "test.vscript.json",
++                    error)
++                    .has_value());
++    CHECK(error.find("no default of its type") != std::string::npos);
++    CHECK_FALSE(
++        assets::generate_visual_script(R"({"format": "alphaengine.project"})", "x.vscript.json", error).has_value());
++    CHECK(error.find("not a visual script") != std::string::npos);
++    CHECK_FALSE(assets::generate_visual_script("not json", "x.vscript.json", error).has_value());
++}
++
++TEST_CASE("visual script: a file is one by its ending, which the asset database lists under its own importer")
++{
++    CHECK(assets::is_visual_script_path("scripts/door.vscript.json"));
++    CHECK(assets::is_visual_script_path("DOOR.VSCRIPT.JSON"));
++    CHECK_FALSE(assets::is_visual_script_path("scripts/door.json"));
++    CHECK_FALSE(assets::is_visual_script_path("vscript.json"));
++
++    const tests::temporary_directory directory;
++    directory.write_file("scripts/switch.vscript.json", switch_graph);
++    assets::asset_database database{directory.path()};
++    database.scan();
++    const assets::asset_record* record = database.find("scripts/switch.vscript.json");
++    REQUIRE(record != nullptr);
++    CHECK(record->importer == "visual_script");
++}
+diff --git a/tests/runtime/lua_api_tests.cpp b/tests/runtime/lua_api_tests.cpp
+index d34a4c04..c92bfa74 100644
+--- a/tests/runtime/lua_api_tests.cpp
++++ b/tests/runtime/lua_api_tests.cpp
+@@ -864,6 +864,153 @@ return builder
+     CHECK(text(*zone, "other") == "box");
+ }
+ 
++TEST_CASE("lua: a visual switch's plate opens a visual door, and each graph records the nodes it ran")
++{
++    engine_fixture fixture{{}, true};
++    // The plate: a node entering its trigger whose name is the box's counts a press and emits the event.
++    fixture.directory.write_file("plate.vscript.json", R"({
++        "format": "alphaengine.visual_script",
++        "version": 1,
++        "variables": [ { "name": "presses", "type": "number", "default": 0 } ],
++        "nodes": [
++            { "id": "enter", "type": "on_trigger_enter", "next": { "out": "is_box" } },
++            { "id": "box", "type": "constant", "value": "box" },
++            { "id": "other_name", "type": "node_name", "inputs": { "node": "enter.other" } },
++            { "id": "named", "type": "equal", "inputs": { "a": "other_name", "b": "box" } },
++            { "id": "is_box", "type": "branch", "inputs": { "condition": "named" }, "next": { "true": "count" } },
++            { "id": "presses", "type": "get_variable", "variable": "presses" },
++            { "id": "one_more", "type": "add", "inputs": { "a": "presses", "b": 1 } },
++            { "id": "count", "type": "set_variable", "variable": "presses", "inputs": { "value": "one_more" },
++              "next": { "out": "toggle" } },
++            { "id": "toggle", "type": "emit_event", "event": "door_toggle" }
++        ]
++    })");
++    // The door: the event flips it open, sliding it up by its offset, or shut.
++    fixture.directory.write_file("door.vscript.json", R"({
++        "format": "alphaengine.visual_script",
++        "version": 1,
++        "variables": [
++            { "name": "open", "type": "bool", "default": false },
++            { "name": "offset", "type": "vec3", "default": [0, 0, 3] },
++            { "name": "arrived", "type": "bool", "default": false }
++        ],
++        "nodes": [
++            { "id": "listen", "type": "on_event", "event": "door_toggle", "next": { "out": "flip" } },
++            { "id": "flip", "type": "flip_flop", "next": { "a": "open_it", "b": "shut_it" } },
++            { "id": "open_it", "type": "set_variable", "variable": "open", "inputs": { "value": true },
++              "next": { "out": "slide" } },
++            { "id": "here", "type": "node_position", "inputs": {} },
++            { "id": "offset", "type": "get_variable", "variable": "offset" },
++            { "id": "up", "type": "add", "inputs": { "a": "here", "b": "offset" } },
++            { "id": "slide", "type": "move_to", "inputs": { "position": "up", "seconds": 0 },
++              "next": { "completed": "done" } },
++            { "id": "done", "type": "set_variable", "variable": "arrived", "inputs": { "value": true } },
++            { "id": "shut_it", "type": "set_variable", "variable": "open", "inputs": { "value": false } }
++        ]
++    })");
++    const std::string root = fixture.directory.path().generic_string();
++    runtime::lua_behavior* builder = fixture.attach("builder", "builder.lua", R"(
++local builder = { properties = { root = "" } }
++function builder:on_start()
++    local scene = self.node:scene()
++    local ground = scene:create_node("ground")
++    ground.position = vec3(0, 0, -0.5)
++    ground:add_component("collider", { fit_to_mesh = false, half_extents = vec3(10, 10, 0.5) })
++
++    local plate = scene:create_node("plate")
++    plate.position = vec3(0, 0, 0.5)
++    plate:add_component("collider", { fit_to_mesh = false, half_extents = vec3(1, 1, 0.5), trigger = true })
++    plate:add_script(self.root .. "/plate.vscript.json")
++
++    local box = scene:create_node("box")
++    box.position = vec3(0, 0, 2)
++    box:add_component("rigidbody", { type = "dynamic" })
++    box:add_component("collider", { fit_to_mesh = false, half_extents = vec3(0.25, 0.25, 0.25) })
++
++    local door = scene:create_node("door")
++    door.position = vec3(5, 0, 1)
++    door:add_script(self.root .. "/door.vscript.json")
++end
++return builder
++)");
++    REQUIRE(builder != nullptr);
++    REQUIRE(builder->set_property("root", runtime::field_value{root}));
++
++    // The builder's frame makes the nodes, the next starts their scripts (the door listens from its on_start), then
++    // the box falls onto the plate, and a last frame carries the door's slide to its end.
++    fixture.frame();
++    fixture.frame();
++    fixture.step(120);
++    fixture.frame();
++
++    const auto script_on = [&](const char* name) -> runtime::lua_behavior*
++    {
++        runtime::node* found = fixture.scene().find(core::string_id{name});
++        REQUIRE(found != nullptr);
++        auto* holder = found->get_component<runtime::behavior_component>();
++        REQUIRE(holder != nullptr);
++        return holder->get_as<runtime::lua_behavior>();
++    };
++    runtime::lua_behavior* plate = script_on("plate");
++    runtime::lua_behavior* door = script_on("door");
++    REQUIRE(plate != nullptr);
++    REQUIRE(door != nullptr);
++    CHECK_FALSE(plate->has_failed());
++    CHECK_FALSE(door->has_failed());
++
++    CHECK(number(*plate, "presses") == doctest::Approx(1.0f));
++    const std::optional<runtime::field_value> open = door->property("open");
++    REQUIRE(open.has_value());
++    CHECK(std::get<bool>(*open));
++    const std::optional<runtime::field_value> arrived = door->property("arrived");
++    REQUIRE(arrived.has_value());
++    CHECK(std::get<bool>(*arrived));
++    runtime::node* door_node = fixture.scene().find(core::string_id{"door"});
++    REQUIRE(door_node != nullptr);
++    CHECK(door_node->transform.get_position().z == doctest::Approx(4.0f));
++
++    // Each graph's record: the nodes it ran, in order, and none it did not.
++    const std::optional<runtime::visual_script_trace> door_trace = door->read_visual_script_trace();
++    REQUIRE(door_trace.has_value());
++    const auto step_of = [](const runtime::visual_script_trace& trace, const char* id) -> std::uint64_t
++    {
++        for (const auto& [node, step] : trace.nodes)
++        {
++            if (node == id)
++            {
++                return step;
++            }
++        }
++        return 0;
++    };
++    CHECK(step_of(*door_trace, "listen") > 0);
++    CHECK(step_of(*door_trace, "flip") > step_of(*door_trace, "listen"));
++    CHECK(step_of(*door_trace, "slide") > step_of(*door_trace, "open_it"));
++    CHECK(step_of(*door_trace, "done") > step_of(*door_trace, "slide"));
++    CHECK(step_of(*door_trace, "shut_it") == 0);
++    CHECK(door_trace->step == step_of(*door_trace, "done"));
++    const std::optional<runtime::visual_script_trace> plate_trace = plate->read_visual_script_trace();
++    REQUIRE(plate_trace.has_value());
++    CHECK(step_of(*plate_trace, "toggle") > step_of(*plate_trace, "enter"));
++    // A Lua script has no such record.
++    CHECK_FALSE(builder->read_visual_script_trace().has_value());
++}
++
++TEST_CASE("lua: a visual script that does not generate is logged with the node at fault and leaves its behaviour idle")
++{
++    engine_fixture fixture;
++    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
++    runtime::lua_behavior* broken = fixture.attach("broken", "broken.vscript.json", R"({
++        "format": "alphaengine.visual_script",
++        "version": 1,
++        "nodes": [ { "id": "start", "type": "on_start", "next": { "out": "missing" } } ]
++    })");
++    REQUIRE(broken != nullptr);
++    fixture.frame();
++    CHECK_FALSE(broken->is_loaded());
++    CHECK_FALSE(broken->read_visual_script_trace().has_value());
++}
++
+ TEST_CASE("lua: a script walks a character controller and reads the ground it stands on")
+ {
+     engine_fixture fixture{{}, true};
+-- 
+2.43.0
+
