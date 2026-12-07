@@ -1,0 +1,21 @@
+From 95ba3590450a0bde67892f1bcfbe16df0288396b Mon Sep 17 00:00:00 2001
+From: Tomislav Radanovic <tommy.radan@gmail.com>
+Date: Mon, 7 Dec 2026 11:04:19 +0000
+Subject: [PATCH 1/2] repo: move the engine pin to the network hub
+
+The network sample hosts and joins on Lua's net table, which the
+engine's network hub backs, under the network its project simulates.
+---
+ alpha | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/alpha b/alpha
+index 91f5ff0..7f3f622 160000
+--- a/alpha
++++ b/alpha
+@@ -1 +1 @@
+-Subproject commit 91f5ff00a655ade67f387a2ab879e4307964ec30
++Subproject commit 7f3f6229c9a3c164f859a6e88426b8354074ea40
+-- 
+2.43.0
+
