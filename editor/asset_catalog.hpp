@@ -46,6 +46,7 @@ namespace editor
         shader,
         behavior_tree,
         sequence,
+        particle_effect,
         // A file no importer claims: shown, never referenced.
         other,
     };

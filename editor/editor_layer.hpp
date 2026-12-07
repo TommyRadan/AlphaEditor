@@ -43,6 +43,7 @@
 #include <editor/editor_camera.hpp>
 #include <editor/lighting_bake_settings.hpp>
 #include <editor/material_graph_document.hpp>
+#include <editor/particle_effect_document.hpp>
 #include <editor/play_session.hpp>
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
@@ -477,6 +478,52 @@ namespace editor
         std::string message;
     };
 
+    /**
+     * @brief The Particle Effect panel: the effect it edits, the parser's
+     *        verdict, the live preview of the effect (a stage far below the
+     *        scene: the effect's node, a ground, a light and a camera that
+     *        renders into a render texture) and what the rehearsal has done.
+     */
+    struct particle_effect_state
+    {
+        particle_effect_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The parser's verdict on the revision checked last, and the effect it read.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        particle_effect_diagnostic diagnostic;
+        std::optional<assets::particle_effect> parsed;
+        // The name and kind typed for a new parameter.
+        std::array<char, 64> new_parameter{};
+        int new_parameter_kind{0};
+        // A curve key dragged on a curve's canvas: the curve (-1 for none) and the key's index.
+        int drag_curve{-1};
+        std::size_t drag_key{0};
+        // The preview: its stage, the render texture its camera draws into, the effect's node and the revision
+        // it plays; whether it plays, plays the effect again once it has died, and the parameters' values it
+        // plays with (by name), set apart from the defaults.
+        runtime::node_handle stage;
+        runtime::node_handle effect_node;
+        std::shared_ptr<rendering_engine::render_texture> target;
+        std::size_t previewed_revision{static_cast<std::size_t>(-1)};
+        bool preview{true};
+        bool repeat{true};
+        float dead_for{0.0f};
+        std::unordered_map<std::string, core::math::vec4> parameters;
+        // Applies each edit that parses to the scenes' nodes that play the effect's file.
+        bool apply_to_scene{true};
+        // Frames the particle rehearsal has counted, -1 when it is off; its step, the frames it has waited, the
+        // effects it rebuilds (VFS paths) and the one it is on.
+        int rehearsal_frame{-1};
+        int rehearsal_step{0};
+        int rehearsal_waited{0};
+        std::vector<std::string> rehearsal_files;
+        std::size_t rehearsal_file{0};
+        bool rehearsal_finished{false};
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
     /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
     struct projects_window_state
     {
@@ -655,6 +702,7 @@ namespace editor
         bool material_graph{false};
         bool visual_script{false};
         bool sequencer{false};
+        bool particle_effect{false};
         bool build{false};
         bool projects{false};
         bool project_settings{false};
@@ -1043,6 +1091,28 @@ namespace editor
         // the game, for the headless runs.
         void rehearse_sequencer();
 
+        // -- Particle Effect panel (particle_effect_panel.cpp) ---------------
+
+        void draw_particle_effect_window();
+        // Opens the particle effect @p path (a VFS path) in the panel and shows it.
+        void open_particle_effect(const std::string& path);
+        void draw_particle_effect_toolbar();
+        void draw_particle_effect_list();
+        void draw_particle_emitter_inspector();
+        void draw_particle_effect_preview();
+        // Parses the effect when it changed since the last check, and applies it to the scenes' nodes playing its
+        // file when that is on.
+        void check_particle_effect();
+        // Builds the preview's stage while the panel is shown, gives its node the effect as it parses once no
+        // widget is held, and moves the effect on by real time while the game's clock does not; releases the stage
+        // once the panel is hidden.
+        void update_particle_effect_preview();
+        void release_particle_effect_preview();
+        // With ALPHAENGINE_EDITOR_PARTICLE_REHEARSAL set to a directory, rebuilds every particle effect of the
+        // content in the panel from an empty one, saves each to the directory, checks that it reads back as the
+        // effect it was rebuilt from and that the preview plays it, for the headless runs.
+        void rehearse_particle_effect();
+
         // -- Material Graph panel (material_graph_panel.cpp) ----------------
 
         void draw_material_graph_window();
@@ -1218,6 +1288,7 @@ namespace editor
         material_graph_state m_material_graph;
         visual_script_state m_visual_script;
         sequencer_state m_sequencer;
+        particle_effect_state m_particle_effect;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};
         build_window_state m_build;

@@ -7,7 +7,8 @@
 # compiler warnings as errors), clang-tidy, the editor's unit tests, and
 # the headless smoke runs of the editor on lavapipe with validation and
 # with synchronization validation, in edit mode, in play mode, in its
-# Assets panel, in its Material Graph panel and in its Sequencer, and of
+# Assets panel, in its Material Graph panel, in its Sequencer and in its
+# Particle Effect panel, and of
 # the game with the editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
@@ -318,6 +319,16 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "sequencer rehearsal: the sequence played to its end in the game" \
         "$log_dir/smoke-editor-sequencer.log"; then
         record "smoke editor sequencer played" FAIL "the authored sequence did not play to its end in the game"
+    fi
+    # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects from an empty one through
+    # the panel's edits, saves it, checks that it reads back as the content's and plays it in the preview; with
+    # synchronization validation.
+    particle_dir="$(mktemp -d)"
+    smoke "smoke editor particles" "$log_dir/smoke-editor-particles.log" 400 particles -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_PARTICLE_REHEARSAL="$particle_dir"
+    if ! grep -q "particle rehearsal: every effect was rebuilt from an empty one and matches" \
+        "$log_dir/smoke-editor-particles.log"; then
+        record "smoke editor particles rebuilt" FAIL "the panel did not rebuild every particle effect to match"
     fi
     # The Lighting panel on a copy of the engine's window-lit room: the editor cancels a bake partway, then rebakes
     # the room in place, with synchronization validation; check_room.py holds the far wall and the sphere, lit by

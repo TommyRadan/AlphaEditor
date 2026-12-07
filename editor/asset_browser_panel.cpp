@@ -99,6 +99,8 @@ namespace editor
                 return "BT";
             case asset_kind::sequence:
                 return "SEQ";
+            case asset_kind::particle_effect:
+                return "FX";
             case asset_kind::other:
                 return "...";
             }
@@ -120,6 +122,7 @@ namespace editor
             case asset_kind::ui:
             case asset_kind::behavior_tree:
             case asset_kind::sequence:
+            case asset_kind::particle_effect:
                 return IM_COL32(130, 90, 150, 255);
             case asset_kind::script:
             case asset_kind::shader:
@@ -381,6 +384,10 @@ namespace editor
         {
             open_sequence(entry.path);
         }
+        if (entry.importer == "particle_effect" && ImGui::MenuItem("Open in the Particle Effect panel"))
+        {
+            open_particle_effect(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -451,6 +458,10 @@ namespace editor
                 else if (entry.importer == "sequence")
                 {
                     open_sequence(entry.path);
+                }
+                else if (entry.importer == "particle_effect")
+                {
+                    open_particle_effect(entry.path);
                 }
             }
         }
