@@ -178,6 +178,7 @@ namespace editor
         ImGui::SameLine();
         if (ImGui::SmallButton("Save"))
         {
+            end_sequence_preview();
             if (runtime::save_scene(scene, path))
             {
                 LOG_INF("editor: saved scene '%.*s' to %s", static_cast<int>(name.size()), name.data(), label.c_str());

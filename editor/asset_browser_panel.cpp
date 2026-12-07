@@ -97,6 +97,8 @@ namespace editor
                 return "SHD";
             case asset_kind::behavior_tree:
                 return "BT";
+            case asset_kind::sequence:
+                return "SEQ";
             case asset_kind::other:
                 return "...";
             }
@@ -117,6 +119,7 @@ namespace editor
             case asset_kind::prefab:
             case asset_kind::ui:
             case asset_kind::behavior_tree:
+            case asset_kind::sequence:
                 return IM_COL32(130, 90, 150, 255);
             case asset_kind::script:
             case asset_kind::shader:
@@ -374,6 +377,10 @@ namespace editor
         {
             open_visual_script(entry.path);
         }
+        if (entry.importer == "sequence" && ImGui::MenuItem("Open in the Sequencer"))
+        {
+            open_sequence(entry.path);
+        }
         ImGui::EndPopup();
     }
 
@@ -440,6 +447,10 @@ namespace editor
                 else if (entry.importer == "visual_script")
                 {
                     open_visual_script(entry.path);
+                }
+                else if (entry.importer == "sequence")
+                {
+                    open_sequence(entry.path);
                 }
             }
         }

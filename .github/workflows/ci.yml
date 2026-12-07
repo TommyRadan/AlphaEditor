@@ -521,6 +521,21 @@ jobs:
             2>&1 | tee smoke-editor-visual-script.log
           grep -q "visual script rehearsal: 'door' ran .*now_open" smoke-editor-visual-script.log
 
+      # The Sequencer: the editor authors a cutscene from an empty sequence on AlphaSamples' cutscene project,
+      # scrubs it in edit mode, saves it, gives it to the scene's sequence player and plays the game, which has to
+      # play it to its end with its camera cut and its event.
+      - name: Smoke run (editor, sequencer)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sequence="$(mktemp -d)/rehearsal.sequence.json"
+          ALPHAENGINE_EDITOR_SEQUENCER_REHEARSAL="${sequence}" VK_LAYER_ENABLES=${SYNC_VALIDATION} \
+            xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/cutscene \
+            --width 640 --height 360 --frames 900 --frame-time 0.0166667 --fail-on-error \
+            2>&1 | tee smoke-editor-sequencer.log
+          grep -q "sequencer rehearsal: the sequence played to its end in the game" smoke-editor-sequencer.log
+          test -s "${sequence}"
+
       # The Lighting panel on a copy of the engine's window-lit room
       # (alpha/tests/fixtures/baked_room): the editor starts a bake and
       # cancels it partway, checking that nothing was written, then rebakes
