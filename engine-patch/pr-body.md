@@ -1,80 +1,54 @@
 ## Summary
 
-The first engine part of #605: the replication model and its wire form. A server's scene is mirrored to its clients node by node, for the nodes a new `replicated` component marks, in snapshots delta-compressed against what each client acknowledged and held within a per-client byte rate. RPCs and the Lua and `<alpha/...>` API follow in the next part, and AlphaSamples' two-player sample after that.
+The second engine part of #605, on top of the first (the replication model, #810). A server and its clients call each other across the network, and scripts and native code get replication: Lua's `net.replicate` and `<alpha/networking.hpp>`. AlphaSamples' two-player `replication` sample follows on this.
 
-- **The `replicated` component** (`runtime/replication/replicated_component.hpp`, registered as `"replicated"` with `ALPHAENGINE_WITH_NETWORKING`):
-  - `properties`: what is replicated. That is `position`, `rotation`, `scale`, `active`, and `<type>.<field>` for a field of a component or behaviour on the node (`rigidbody.linear_velocity`, say), instance fields included, with `script.<property>` for the node's Lua script. They are read and written through the engine's reflection (`replication::read_property`, `write_property`). Empty means `position, rotation`.
-  - `authority` (`server` or `owner`) and `owner` (a client id).
-  - `priority`, `relevancy` (a distance; 0 means always relevant) and `interpolate`.
-  - The network id the server gives a node is not saved.
-- **The wire form** (`runtime/replication/replication_codec.hpp`), device-free:
-  - A byte writer and reader with variable-length and zig-zag integers.
-  - Every kind of reflected field value, written with its kind, floats bit for bit.
-  - `encode_delta` / `decode_delta`: a node's state as the values that differ from a baseline, after a bit mask of which ones.
-  - Wrapping sequence-number comparison.
-- **The server replicator** (`runtime/replication/replication.hpp`):
-  - Gives each replicated node of its scene a network id.
-  - `rate_hz` times a second, sends each connected client an unreliable snapshot of the relevant nodes that changed since the state that client last acknowledged. Each node goes as a delta against that state, which must be at most 32 snapshots old, else in full.
-  - A node's first entry says how to make it: from its prefab (a node spawned at run time), or as the node of the same save key in the client's scene (a node the level placed). It also carries its owner and authority.
-  - A node destroyed or out of relevancy is named as removed in every snapshot until one of them is acknowledged.
-- **Bounded bandwidth:**
-  - Each snapshot holds at most `bytes_per_second / rate_hz` bytes (16000 / 20 = 800 by default, and never past a message's inline capacity).
-  - When the changed nodes don't fit, the ones that waited longest, scaled by their priority, go first and the rest wait for the next snapshot.
-  - A node that didn't change costs nothing, and with nothing changed no snapshot is sent.
-- **The client replicator:**
-  - Makes the nodes it lacks and writes their properties, easing position and rotation over the time between snapshots.
-  - Makes a dynamic rigidbody kinematic, so the server's simulation drives it.
-  - Removes what is named removed: it destroys a spawned node and deactivates a node of its scene.
-  - Drops snapshots older than one it applied.
-  - Acknowledges each snapshot with the newest sequence number and a mask of the 32 before it. It keeps the last 64 states of each node, so it always holds the baseline a delta names.
-  - An entry it cannot apply is counted and skipped, and the rest of the snapshot still applies.
-- **Authority and relevancy:**
-  - A node with `owner` authority is decided by its owning client, which sends its properties with each acknowledgement. The server takes them from that owner alone, sends them on to the others, and stops sending the node to its owner once the owner has it.
-  - A node with a `relevancy` reaches a client while it is within that distance of a node the client owns (always, for a client that owns none). A node a client owns always reaches that client.
-- **The transport and the hub:**
-  - `core::net` gets a `message_filter` (`server::set_message_filter`, `client::set_message_filter`): it sees each message as `update` receives it and takes the ones it claims before they are queued. Replication messages start with two bytes of their own, so the game's `receive` never sees them.
-  - `client::id()` is the id a client connected as.
-  - `network_hub::replicate` holds a replicator weakly and updates it after the servers and clients each frame.
-- **Docs:** the root, `core` and `runtime` CLAUDE.md, and the component list in `component_types.cpp`.
+- **Remote calls** (`runtime/replication/replication.hpp`, `replication::rpc_call`):
+  - A call is a name (1 to 64 bytes), the node it is about (by network id; none for 0) and up to 16 field values.
+  - It goes on the channel the caller picks: reliable (once, in order) or unreliable.
+  - `server_replicator::call(client, node, name, arguments, delivery)` calls one client by id, or every client for 0, and returns how many it was queued for. `client_replicator::call(node, name, arguments, delivery)` calls the server.
+  - Calls received wait for `replicator::receive_call` (at most 1024, the oldest dropped with a warning). Each carries the caller's client id (0 for the server) and the node, where this side has it.
+  - What a call may do is the receiver's to decide: the server knows who called and who owns the node.
+  - A call about a node with no network id yet, a name or arguments that aren't a call's, or a client that isn't there sends nothing.
+  - Calls are counted in the replication statistics (`calls_sent`, `calls_received`).
+- **Scene lifetime:** a replicator whose scene is unloaded does nothing more (`replicator::scene_loaded`), so a script can hold one past its scene.
+- **Spawn parent:** a client makes the nodes the server spawned from a prefab under a parent of its choosing (`client_replicator::set_spawn_parent`, the scene's root by default). One process playing both sides uses it to keep the client's world beside the server's.
+- **Settings:** the project's `networking.replication_rate_hz` (20) and `networking.replication_bytes_per_second` (16000) give the rate and per-client budget, which the hub hands out (`network_hub::replication`). The settings struct is its own small header, `runtime/replication/replication_settings.hpp`.
+- **Lua** (`runtime/scripting/network_bindings.cpp`, documented in `api.lua`):
+  - `net.replicate(server_or_client, scene, {rate_hz, bytes_per_second, parent})` makes a replicator over a server or client from `net.host` / `net.join`.
+  - The replicator (`net_replicator`) has `call(node, name, arguments, {delivery, to})`, `receive()` (`{name, id, node, arguments, sender, delivery}`), `node(id)`, `id(node)`, `stats()` (with the server's `budget`), `is_server`, `open` and `close`.
+  - Arguments are booleans, integers, numbers, strings, vectors and quaternions.
+- **Public API:** `<alpha/networking.hpp>` adds `alpha::replication` (the replicators, `rpc_call`, the settings and the codec), `replicated_component` and `replication_authority`. `app/api_headers.cmake` lists the four replication headers.
+- **Docs:** `runtime/CLAUDE.md` and the replication header's notes.
 
 Refs #605
 
 ## Verification
 
-- [x] `scripts/check.sh` on this branch (on `master` 7f3f6229): SPDX lines, clang-format, the build (warnings as errors), clang-tidy, the unit tests, the minimal game's cook, the plugin manifests and the run-time files.
-  - The first run found one clang-tidy finding, a `std::move` of a trivially copyable component in a test. It is fixed.
-- [x] `scripts/check.sh --samples <AlphaSamples main bfc14277> --demos`: every project's smoke runs, with validation and synchronization validation, the cooked projects and the shader variants all pass.
+- [x] `scripts/check.sh --samples <AlphaSamples with the replication sample> --demos` on this branch rebased onto `master` ea8ac4a9:
+  - SPDX lines, clang-format, the GCC build (warnings as errors), clang-tidy, the unit tests, the minimal game's cook, the plugin manifests and the run-time files all pass.
+  - Every project's smoke runs (the new `replication` project among them) pass with validation and synchronization validation, as do the cooked projects and the shader variants.
+- [x] The `debug-clang` preset (Clang 18 + libc++) with `ALPHAENGINE_WARNINGS_AS_ERRORS=ON`: everything builds, and all 1496 unit tests pass.
 - [x] New unit tests:
-  - `tests/runtime/replication_codec_tests.cpp`:
-    - Integers round-trip, and small ones stay short.
-    - A read past the end fails and stays failed.
-    - Every kind of field value round-trips.
-    - Floats compare bit for bit.
-    - Bytes that aren't a value decode to nothing.
-    - A delta carries only the changed values and decodes onto its baseline, a full state decodes without one and a delta doesn't, and a baseline of another count gets the full state.
-    - Sequence numbers compare across the wrap.
-    - The component's property list splits as documented.
-  - `tests/runtime/replication_tests.cpp`, a server's and a client's scene in one process over loopback:
-    - Properties read and write the transform, the active flag and component fields.
-    - Level nodes reach the client's nodes of the same path, moves arrive as deltas, and a still scene stops sending.
-    - The game's own messages still reach it.
-    - With a 200-byte budget and 60 moving nodes, no snapshot exceeds 200 bytes, some entries wait, and every node arrives once they stop.
-    - An owner-authority node follows its client, and a node with a relevancy distance leaves and comes back with the client's node.
-    - A destroyed node is destroyed on the client.
-    - A node the client can't make is counted while the rest arrive.
-    - A prefab instance is made from its prefab on the client, with its owner and scale, and removed when destroyed.
-    - With physics, the client's dynamic rigidbody becomes kinematic.
-  - `tests/core/net_transport_tests.cpp`: a message filter takes what it claims on either side before `receive`, and without one everything is the game's again; `client::id()`.
+  - `tests/runtime/replication_tests.cpp`:
+    - Calls carry a name, a node and arguments each way, reliable and unreliable, to one client or to all.
+    - A call to a client that isn't there, an empty or long name, too many arguments or a node with no network id sends nothing.
+    - A replicator whose scene is unloaded does nothing more.
+    - A client makes spawned nodes under its spawn parent.
+  - `tests/runtime/lua_api_tests.cpp`:
+    - A script replicates its scene over a server to a client's additive scene and the two call each other, the arguments of every kind coming back as sent.
+    - The node and id lookups agree on both sides.
+    - The statistics show the budget.
+    - A bad endpoint and a bad argument raise.
+    - The api.lua stub test covers `net.replicate` and the `net_replicator` methods on a live handle.
+  - `tests/runtime/networking_tests.cpp`: the project's replication rate and budget reach the hub.
 - [ ] CI green, including the Windows (MSVC) and macOS builds
 
 ## Equivalence
 
-n/a for the frame. Nothing replicates until a game makes a replicator. A server or client without one receives every message as before, and the hub's update does no more than it did.
+n/a for the frame. Nothing replicates or calls until a game makes a replicator.
 
 ## Out of scope
 
-- RPCs, the Lua and `<alpha/...>` API, and the project settings for the rate and byte budget: the next part of #605.
-- The two-player sample: AlphaSamples, after the next part.
-- Client-side prediction and lag compensation (#606). Snapshots carry sequence numbers and clients keep a history of each node's states, which prediction can reconcile against.
-- The dedicated server build (#607). The replicators need no window or renderer.
-- A client spawning replicated nodes of its own: clients take part through the nodes the server gives them to own.
+- The two-player sample: AlphaSamples, on this.
+- Client-side prediction and lag compensation (#606), and the dedicated server build (#607).
+- Calling a script function of the call's name on its node: scripts take calls with `receive`, like the transport's messages, and decide what each may do.
