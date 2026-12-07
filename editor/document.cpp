@@ -44,6 +44,8 @@ namespace editor
     {
         end_sequence_preview();
         commit_edits(true);
+        // The terrains' edited maps are files of their own, which the scenes name.
+        const bool terrains_saved = save_terrain_maps();
         const save_report report = save_project_scenes(*m_engine->scenes, m_scene_view.scene);
         for (const std::filesystem::path& path : report.saved)
         {
@@ -53,7 +55,7 @@ namespace editor
         {
             LOG_WRN("editor: nothing to save: the project's content is built in code, in the persistent scene");
         }
-        if (report.failed == 0)
+        if (report.failed == 0 && terrains_saved)
         {
             document_history().mark_saved();
         }

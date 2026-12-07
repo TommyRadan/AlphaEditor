@@ -82,6 +82,7 @@ namespace editor
         if (m_mode == editor_mode::standalone)
         {
             ImGui::MenuItem("Lighting", nullptr, &m_show.lighting);
+            ImGui::MenuItem("Terrain", nullptr, &m_show.terrain);
         }
         ImGui::MenuItem("Hierarchy", nullptr, &m_show.hierarchy);
         ImGui::MenuItem("Inspector", nullptr, &m_show.inspector);

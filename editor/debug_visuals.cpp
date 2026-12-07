@@ -205,6 +205,7 @@ namespace editor
             }
         }
         draw_irradiance_volumes();
+        draw_terrain_brush();
     }
 
     // Draws the debug-draw list's text labels, each anchored where the

@@ -8,8 +8,8 @@
 # camera's controller, the undo history, the scene commands, the scene
 # files, the asset files, the asset catalog, the import settings, the play
 # session, the prefab edits, the UI designer's document, the behaviour tree
-# view, the viewport mapping, the build plan and the process runner beneath
-# the Build window)
+# view, the viewport mapping, the terrain editing, the build plan and the
+# process runner beneath the Build window)
 # compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
@@ -78,6 +78,9 @@ target_sources(alpha_editor PRIVATE
     sequencer_panel.cpp
     settings_panel.cpp
     standalone.cpp
+    terrain_editing.cpp
+    terrain_editing.hpp
+    terrain_panel.cpp
     thumbnails.cpp
     timeline_panel.cpp
     ui_designer.cpp
