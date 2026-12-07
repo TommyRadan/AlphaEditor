@@ -71,6 +71,8 @@ target_sources(alpha_editor PRIVATE
     rebuild_plan.cpp
     rebuild_plan.hpp
     render_targets_panel.cpp
+    scatter_bake.cpp
+    scatter_bake.hpp
     scene_commands.cpp
     scene_commands.hpp
     scene_files.cpp

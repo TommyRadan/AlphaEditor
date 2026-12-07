@@ -16,8 +16,11 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <typeindex>
 #include <typeinfo>
 #include <utility>
@@ -26,15 +29,22 @@
 
 #include <imgui.h>
 
+#include <assets/asset_database.hpp>
 #include <core/log.hpp>
 #include <core/math/math.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/transform.hpp>
 #include <editor/prefab_edits.hpp>
+#include <editor/scatter_bake.hpp>
 #include <runtime/behavior.hpp>
 #include <runtime/components/behavior_component.hpp>
+#include <runtime/components/scatter_component.hpp>
+#include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/reflection.hpp>
+#include <runtime/scene.hpp>
+#include <runtime/scene_manager.hpp>
+#include <runtime/scene_serializer.hpp>
 
 namespace editor
 {
@@ -400,6 +410,81 @@ namespace editor
         }
     } // namespace
 
+    // What the selected node's scatter component draws, baked placements or
+    // its rule evaluated live (the preview), with Bake, which writes the
+    // copies drawn beside the scene's file and points the component at
+    // them, and Clear bake, both through the history.
+    void editor_layer::draw_scatter_bake(runtime::node& node)
+    {
+        runtime::scatter_component* scatter = node.get_component<runtime::scatter_component>();
+        runtime::scene* scene = node.scene();
+        if (scatter == nullptr || scene == nullptr)
+        {
+            return;
+        }
+        ImGui::SeparatorText("Scatter bake");
+        ImGui::TextWrapped("%s", describe_scatter_state(*scatter).c_str());
+        ImGui::Text("%u copies", scatter->instance_count());
+
+        // A playing copy's scene is not the one saved, so its bake would
+        // write beside a file that is not its own.
+        ImGui::BeginDisabled(playing());
+        if (ImGui::Button(scatter->baked() ? "Bake again" : "Bake"))
+        {
+            const std::string_view scene_name = m_engine->scenes->name_of(*scene).view();
+            const std::filesystem::path scene_file =
+                scene->source_path().empty() ? runtime::default_scene_path(*scene, scene_name) : scene->source_path();
+            const std::string path = scatter_bake_path(scene_file, scene_name, node.name().view());
+            scatter_bake_result result = bake_scatter(node, path);
+            m_inspector.scatter_bake_node = node.handle();
+            m_inspector.scatter_bake_error = result.error;
+            if (result.edit != nullptr)
+            {
+                // Scanned before the reference is set, so the scene saves
+                // the new file's GUID beside its path.
+                if (m_engine->asset_database != nullptr)
+                {
+                    m_engine->asset_database->scan();
+                }
+                execute(std::move(result.edit));
+                LOG_INF("editor: baked %u copies of '%s' to '%s'",
+                        scatter->instance_count(),
+                        std::string{node.name().view()}.c_str(),
+                        path.c_str());
+            }
+            else
+            {
+                LOG_WRN("editor: the scatter of '%s' could not be baked: %s",
+                        std::string{node.name().view()}.c_str(),
+                        result.error.c_str());
+            }
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip("Write the copies drawn now beside the scene's file and draw them from it");
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!scatter->baked());
+        if (ImGui::Button("Clear bake"))
+        {
+            if (std::unique_ptr<command> clear = make_clear_scatter_bake_command(node))
+            {
+                execute(std::move(clear));
+            }
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip("Evaluate the placement rule live again");
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        if (m_inspector.scatter_bake_node == node.handle() && !m_inspector.scatter_bake_error.empty())
+        {
+            ImGui::TextColored(
+                ImVec4{1.0f, 0.4f, 0.4f, 1.0f}, "bake failed: %s", m_inspector.scatter_bake_error.c_str());
+        }
+    }
+
     // The selected node's name, active flag and transform, plus a section
     // per component and behaviour it carries, drawn from the type registry.
     // Kept in the editor rather than on the components so release builds
@@ -486,6 +571,7 @@ namespace editor
                         LOG_WRN("editor: %s did not take the edited value", edit.target.field.c_str());
                     }
                 }
+                draw_scatter_bake(node);
             }
         }
         ImGui::End();
