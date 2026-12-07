@@ -47,6 +47,7 @@
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/sequence_document.hpp>
+#include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
@@ -607,6 +608,29 @@ namespace editor
         runtime::node_handle rehearsal_copy;
     };
 
+    /**
+     * @brief The Terrain panel: its brush, whether the brush has the
+     *        viewport, the stroke under way and where the brush stands, what
+     *        the last save said, and the rehearsal's progress.
+     */
+    struct terrain_panel_state
+    {
+        terrain_tool_settings tool;
+        // Whether the left mouse button over the viewport sculpts or paints the selected terrain, in place of
+        // the gizmo.
+        bool active{false};
+        // The stroke while the button is held, on the terrain of stroke_owner.
+        std::optional<terrain_stroke> stroke;
+        runtime::node_handle stroke_owner;
+        // Where the mouse's ray meets the selected terrain this frame, if it does.
+        std::optional<core::math::vec3> hover;
+        // What the last save of the maps said, and whether it failed.
+        std::string status;
+        bool failed{false};
+        // Frames the terrain rehearsal has counted, -1 when it is off.
+        int rehearsal_frame{-1};
+    };
+
     /** @brief The command line @ref add_editor saw, without @c argv[0]: the one the editor starts again with. */
     const std::vector<std::string>& launch_arguments();
 
@@ -635,6 +659,7 @@ namespace editor
         bool projects{false};
         bool project_settings{false};
         bool lighting{false};
+        bool terrain{false};
     };
 
     /**
@@ -937,6 +962,29 @@ namespace editor
         // level from the editor.
         void rehearse_lighting();
 
+        // -- Terrain panel (terrain_panel.cpp) ------------------------------
+
+        void draw_terrain_window();
+        // The selected node's terrain, or null.
+        runtime::terrain_component* selected_terrain();
+        // Whether the Terrain panel's brush has the viewport: it is on and the selected node has a terrain, so
+        // the gizmo stands down.
+        bool terrain_brush_active();
+        // While the brush has the viewport, finds the terrain under the mouse, draws the brush's ring there and,
+        // while the left button is held over the viewport, lays the stroke's dabs.
+        void update_terrain_brush(ImGuiID dockspace_id);
+        // Ends the stroke under way, recording what it changed as one command.
+        void end_terrain_stroke();
+        // Draws the brush's ring where it stands on the terrain (debug_visuals.cpp's pass).
+        void draw_terrain_brush();
+        // Writes the edited maps of every project scene's terrains back to their files, with the status in the
+        // panel; false when one could not be written.
+        bool save_terrain_maps();
+        // With ALPHAENGINE_EDITOR_TERRAIN_REHEARSAL set, selects the first terrain on a fixed frame, raises it
+        // under a ray from above with a stroke, undoes and redoes it, checking the height each time, and logs
+        // each step, so a headless run sculpts a terrain through the panel's stroke and the history.
+        void rehearse_terrain();
+
         // ui_designer_panel.cpp
         void draw_ui_designer_window();
         // Opens the UI document @p path (a VFS path) in the UI Designer and shows it.
@@ -1166,6 +1214,7 @@ namespace editor
         ui_designer_state m_ui_designer;
         behavior_tree_panel_state m_behavior_tree;
         lighting_panel_state m_lighting;
+        terrain_panel_state m_terrain;
         material_graph_state m_material_graph;
         visual_script_state m_visual_script;
         sequencer_state m_sequencer;

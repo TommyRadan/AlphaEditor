@@ -20,6 +20,7 @@
 #include <optional>
 
 #include <core/math/mat4.hpp>
+#include <core/math/ray.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
 #include <rendering_engine/render_proxies.hpp>
@@ -67,6 +68,16 @@ namespace editor
      */
     std::optional<core::math::vec2>
     project_to_screen(const core::math::mat4& view_projection, const core::math::vec3& point, const screen_rect& rect);
+
+    /**
+     * @brief The ray through the screen point @p point of @p rect, the
+     *        rectangle a camera with @p view_projection renders into, from
+     *        its near plane away from the camera, its direction of unit
+     *        length: what the point shows lies along it. Nothing for an
+     *        empty rectangle or a projection with no inverse.
+     */
+    std::optional<core::math::ray>
+    screen_ray(const core::math::mat4& view_projection, const core::math::vec2& point, const screen_rect& rect);
 
     /**
      * @brief The projection @p camera renders the next frame with, for a drawable of aspect @p drawable_aspect: its

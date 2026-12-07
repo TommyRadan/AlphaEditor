@@ -8,6 +8,7 @@
 #include <optional>
 
 #include <core/math/math.hpp>
+#include <core/math/ray.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <rendering_engine/camera/orthographic_camera.hpp>
 #include <rendering_engine/camera/perspective_camera.hpp>
@@ -154,4 +155,33 @@ TEST_CASE("viewport mapping: an orthographic camera keeps its own projection")
 {
     const rendering_engine::orthographic_camera camera;
     CHECK(editor::projection_for_output(camera, 3.0f) == camera.get_projection_matrix());
+}
+
+TEST_CASE("viewport mapping: the ray through a screen point runs from the camera through what the point shows")
+{
+    rendering_engine::perspective_camera camera{k_fov, 16.0f / 9.0f, 0.1f, 100.0f};
+    const editor::screen_rect rect{100.0f, 50.0f, 1280.0f, 720.0f};
+    const core::math::mat4 view_projection = camera.get_projection_matrix() * k_view;
+
+    // The centre looks down the view axis.
+    const std::optional<core::math::ray> centre =
+        editor::screen_ray(view_projection, core::math::vec2{100.0f + 640.0f, 50.0f + 360.0f}, rect);
+    REQUIRE(centre.has_value());
+    CHECK(centre->direction.z == doctest::Approx(-1.0f));
+    CHECK(std::fabs(centre->origin.x) < k_pixel);
+    CHECK(centre->origin.z == doctest::Approx(-0.1f));
+
+    // The ray through where a point lands passes through the point.
+    const core::math::vec3 point{3.0f, -1.5f, -20.0f};
+    const std::optional<core::math::vec2> screen = editor::project_to_screen(view_projection, point, rect);
+    REQUIRE(screen.has_value());
+    const std::optional<core::math::ray> ray = editor::screen_ray(view_projection, *screen, rect);
+    REQUIRE(ray.has_value());
+    CHECK(core::math::length(ray->direction) == doctest::Approx(1.0f));
+    const float along = core::math::dot(point - ray->origin, ray->direction);
+    const core::math::vec3 closest = ray->origin + ray->direction * along;
+    CHECK(core::math::length(closest - point) < 1.0e-3f);
+
+    CHECK_FALSE(
+        editor::screen_ray(view_projection, *screen, editor::screen_rect{0.0f, 0.0f, 0.0f, 720.0f}).has_value());
 }

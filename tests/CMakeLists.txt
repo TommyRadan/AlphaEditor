@@ -27,6 +27,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/rebuild_plan_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp
+    editor/terrain_editing_tests.cpp
     editor/ui_designer_tests.cpp
     editor/viewport_mapping_tests.cpp
     editor/sequence_document_tests.cpp

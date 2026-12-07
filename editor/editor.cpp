@@ -184,6 +184,10 @@ namespace editor
                 m_lighting.rehearsal_frame = 0;
                 m_show.lighting = true;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_TERRAIN_REHEARSAL").has_value())
+            {
+                m_terrain.rehearsal_frame = 0;
+            }
             m_show.assets = true;
             // Opened on a project nobody named: the editor starts at the project list as well.
             const runtime::project_source source = m_context->project().source;
@@ -383,6 +387,7 @@ namespace editor
             rehearse_sequencer();
             rehearse_lighting();
             step_lighting_bake();
+            rehearse_terrain();
         }
         // A selection in the trash was deleted.
         if (const runtime::node *selected = m_selection.get(), *trash = m_edits.trash.get();
@@ -421,10 +426,16 @@ namespace editor
             draw_projects_window();
             draw_project_settings_window();
             draw_lighting_window();
+            draw_terrain_window();
         }
-        draw_gizmo(dockspace_id);
+        // The terrain brush takes the viewport's left button from the gizmo while it is on.
+        if (m_mode != editor_mode::standalone || !terrain_brush_active())
+        {
+            draw_gizmo(dockspace_id);
+        }
         if (m_mode == editor_mode::standalone)
         {
+            update_terrain_brush(dockspace_id);
             handle_viewport_drop(dockspace_id);
             draw_document_popups();
         }

@@ -48,6 +48,34 @@ namespace editor
         return core::math::vec2{rect.x + (x * 0.5f + 0.5f) * rect.width, rect.y + (0.5f - y * 0.5f) * rect.height};
     }
 
+    std::optional<core::math::ray>
+    screen_ray(const core::math::mat4& view_projection, const core::math::vec2& point, const screen_rect& rect)
+    {
+        if (rect.width <= 0.0f || rect.height <= 0.0f)
+        {
+            return std::nullopt;
+        }
+        const float x = (point.x - rect.x) / rect.width * 2.0f - 1.0f;
+        const float y = 1.0f - (point.y - rect.y) / rect.height * 2.0f;
+        const core::math::mat4 inverse = core::math::inverse(view_projection);
+        const core::math::vec4 near_point = inverse * core::math::vec4{x, y, 0.0f, 1.0f};
+        const core::math::vec4 far_point = inverse * core::math::vec4{x, y, 1.0f, 1.0f};
+        if (std::fabs(near_point.w) < 1.0e-12f || std::fabs(far_point.w) < 1.0e-12f)
+        {
+            return std::nullopt;
+        }
+        const core::math::vec3 origin{
+            near_point.x / near_point.w, near_point.y / near_point.w, near_point.z / near_point.w};
+        const core::math::vec3 end{far_point.x / far_point.w, far_point.y / far_point.w, far_point.z / far_point.w};
+        const core::math::vec3 direction = end - origin;
+        const float length = core::math::length(direction);
+        if (!(length > 0.0f) || !std::isfinite(length))
+        {
+            return std::nullopt;
+        }
+        return core::math::ray{origin, direction / length};
+    }
+
     core::math::mat4 projection_for_output(const rendering_engine::camera& camera, float drawable_aspect)
     {
         const auto* perspective = dynamic_cast<const rendering_engine::perspective_camera*>(&camera);
