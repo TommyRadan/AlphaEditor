@@ -1,0 +1,21 @@
+From efd63084739e4e147a08ffd40285b87ea3a33048 Mon Sep 17 00:00:00 2001
+From: Tomislav Radanovic <tommy.radan@gmail.com>
+Date: Mon, 7 Dec 2026 03:52:36 +0000
+Subject: [PATCH 1/2] repo: move the engine pin to sequences
+
+The cutscene sample is a sequence, a timeline of tracks that the
+engine's sequence player plays on the scene's nodes.
+---
+ alpha | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/alpha b/alpha
+index c13e327..8671e45 160000
+--- a/alpha
++++ b/alpha
+@@ -1 +1 @@
+-Subproject commit c13e32705f5d3f3c511695118b789b592c71b5f3
++Subproject commit 8671e456bb14f26e9a6a43303f659a14f2f4e6a4
+-- 
+2.43.0
+

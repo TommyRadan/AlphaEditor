@@ -1,0 +1,1028 @@
+From 7d28aa0da3e4694204be63683be96c1ac709af01 Mon Sep 17 00:00:00 2001
+From: Tomislav Radanovic <tommy.radan@gmail.com>
+Date: Mon, 7 Dec 2026 03:25:13 +0000
+Subject: [PATCH 2/2] content: add a cutscene authored as a sequence
+
+The engine plays sequences, timelines of tracks that move nodes, cut
+between cameras, show and hide nodes, play animation clips and sounds
+and emit events, and a sample shows a short cutscene made of one. A
+director script starts the root's sequence player from Lua once the
+actor has spawned the robot: a camera tracks the robot walking the path
+to the stage, then a close shot shows a spotlight come on, the trophy
+rise and the speaker play. The director logs the events the sequence
+emits and plays it again after it ends, while the game's own camera
+renders in between, so a headless run sees every track more than once.
+---
+ CLAUDE.md                                    |   3 +-
+ content/cutscenes/arrival.sequence.json      | 191 ++++++
+ content/cutscenes/arrival.sequence.json.meta |   8 +
+ content/scenes/cutscene.scene.json           | 613 +++++++++++++++++++
+ content/scenes/cutscene.scene.json.meta      |   8 +
+ content/scripts/cutscene/actor.lua           |  20 +
+ content/scripts/cutscene/actor.lua.meta      |   8 +
+ content/scripts/cutscene/director.lua        |  51 ++
+ content/scripts/cutscene/director.lua.meta   |   8 +
+ projects/cutscene/project.json               |   7 +
+ 10 files changed, 916 insertions(+), 1 deletion(-)
+ create mode 100644 content/cutscenes/arrival.sequence.json
+ create mode 100644 content/cutscenes/arrival.sequence.json.meta
+ create mode 100644 content/scenes/cutscene.scene.json
+ create mode 100644 content/scenes/cutscene.scene.json.meta
+ create mode 100644 content/scripts/cutscene/actor.lua
+ create mode 100644 content/scripts/cutscene/actor.lua.meta
+ create mode 100644 content/scripts/cutscene/director.lua
+ create mode 100644 content/scripts/cutscene/director.lua.meta
+ create mode 100644 projects/cutscene/project.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0cd11a6..c1ca191 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -38,7 +38,7 @@ AlphaSamples holds sample games built on AlphaEngine: the engine's showcase proj
+ 
+ - **`alpha/`** — the engine, a git submodule. Never patch it here: a change the samples need from the engine is an engine change, made in the engine's repository and picked up by moving the pin.
+ - **`projects/`** — one directory per showcase, each with its `project.json` (the startup scene, the game modules to install, the settings; content root `../../content`); `projects/showcase/` is the default and holds the runner's shader variant manifest, `variants.json`.
+-- **`content/`** — the content every project shares: scenes (`scenes/<project>.scene.json`), string tables (`localization/<locale>.strings.json`), fonts (`fonts/`), Lua scripts (`scripts/demo/`, `scripts/lua_sample/`, `scripts/save_game/`, `scripts/third_person/`, `scripts/animation_graph/`), visual scripts (`scripts/door_switch/`), the save game project's version 1 save (`saves/`), prefabs, UI layouts, textures, models and the content shaders (`shaders/demo/`, the custom material's, `shaders/passes/`, the tint pass's, and `shaders/graphs/`, the material graphs demo's graphs), each asset with its `.meta` sidecar (its GUID). The engine's built-in content (the default UI font) stays in the engine, under `alpha/engine_content/`, read as `engine:/<path>`.
++- **`content/`** — the content every project shares: scenes (`scenes/<project>.scene.json`), string tables (`localization/<locale>.strings.json`), fonts (`fonts/`), Lua scripts (`scripts/demo/`, `scripts/lua_sample/`, `scripts/save_game/`, `scripts/third_person/`, `scripts/animation_graph/`), visual scripts (`scripts/door_switch/`), the cutscene's scripts (`scripts/cutscene/`) and sequences (`cutscenes/`, each a `.sequence.json`), the save game project's version 1 save (`saves/`), prefabs, UI layouts, textures, models and the content shaders (`shaders/demo/`, the custom material's, `shaders/passes/`, the tint pass's, and `shaders/graphs/`, the material graphs demo's graphs), each asset with its `.meta` sidecar (its GUID). The engine's built-in content (the default UI font) stays in the engine, under `alpha/engine_content/`, read as `engine:/<path>`.
+ - **`src/`** — the native sample: the game modules (`custom_material_demo`, `native_sample`, `post_tint_demo`, `save_game_demo`), built into the game module library `AlphaSamplesGameplay` with the entry point offering them (`library.cpp`), which the runner `src/CMakeLists.txt` defines names in `MODULE_LIBRARIES`. See `src/CLAUDE.md`.
+ - **`plugins/`** — plugins, engine extensions outside the engine's repository in the engine's plugin format (`alpha/cmake/plugins.cmake`): each a directory with a manifest, `alpha_plugin.json` (its name, its version, the engine versions it supports, its content), a `CMakeLists.txt` that builds its code with `alpha_add_plugin()` and its content. The root `CMakeLists.txt` adds the directory to the plugin path (`ALPHAENGINE_PLUGIN_PATH`), and a game names a plugin with one line, `PLUGINS <name>` in its `alpha_add_game()`. `banner/` is the reference plugin, which the runner names: a game module, `banner`, that builds the plugin's UI document (`banner:/ui/banner.ui.json`, read under the plugin's name from its own content) at the top of the screen, and a settings section, `banner` (`text`, `opacity`; `--banner-text`, `ALPHAENGINE_BANNER_TEXT`), offered by its registration function (`banner::register_plugin`), which the game's `app::register_plugins` calls; its content is cooked into the runner's package under `content/banner/`.
+ - **`scripts/`** — `check.sh`, `check_module_reload.sh` (the reload of the native sample's module library while it runs, which CI's `smoke-shared` job runs), `check_upscaler_capture.sh` (FSR 2 at its quality preset against native, which CI's `smoke-release` job runs), and the generators of the `streaming`, `lod`, `soundtrack`, `mixer`, `decals`, `animation_graph` and `streamed_world` projects' content (`generate_streaming_content.py`, `generate_lod_content.py`, `generate_soundtrack.py`, `generate_dialogue.py`, `generate_decal_content.py`, `generate_robot.py`, `generate_streamed_world_content.py`) and of the `localization` project's fonts (`subset_localization_fonts.py`). The engine's `record_shader_variants.py` and `compare_capture.py` (in `ALPHAENGINE_SCRIPTS_DIR`) serve this repository as they are.
+@@ -74,6 +74,7 @@ Every project runs on `AlphaSamples` (`--project projects/<name>`); the project
+ - `environmental_audio` shows reverb zones and audio occlusion (`<alpha/audio.hpp>`, the `audio_reverb_zone` component and an audio source's `occlusion` settings): a listener walks a fixed step a frame from a hall into a cave and back (`content/scripts/demo/environmental_audio.lua`), past a radio playing the mixer demo's dialogue behind a wall in the hall. The radio is muffled while the wall stands between them, from physics rays, and the reverb on the `effects` bus moves from the hall's preset to the cave's as the listener crosses between the two zones, blended where they meet. On its first pass the script checks that the radio was muffled behind the wall and clear from the cave, that the reverb reached the cave's and that no frame moved a reverb setting by more than a sliver; a check that fails is an error, so a smoke run fails on it.
+ - `streamed_world` shows level streaming and world partition (the `world` table, the `streaming_source` component and the world file, `content/worlds/streamed_world.world.json`): a world of 6 x 6 cells, 32 m each, each a scene of its own under `content/scenes/streamed_world/` with a ground tile and a few blocks and trees, around a persistent level holding a tower at its centre (`scripts/generate_streamed_world_content.py` writes the world, its scenes and the startup scene). A walker with a streaming source of 40 m crosses it diagonally a fixed step a frame (`content/scripts/demo/streamed_world.lua`), and the engine's world streamer loads the cells within its reach, at most 16 at once, and unloads the ones it leaves behind past the unload margin. Every frame the script checks that the streamer's main-thread time (`world.stats().ms`, the time its profiler zone measures and `--stats-out` reports) stays under the stated threshold of 25 ms, that no more than 16 cells are loaded and that no cell within reach stays unloaded for more than 20 frames (a hole); at the end of the walk it checks that cells were loaded and unloaded and logs that its checks passed. Cooked, the cook builds an HLOD for each cell, its static meshes merged and simplified, and the walk draws the HLODs of the cells out of reach but within 160 m, at most 36. `scripts/check.sh --demos` and CI smoke-run it loose and cooked into an archive, the cooked run failing unless it drew an HLOD.
+ - `door_switch` is a door-and-switch puzzle built entirely in visual scripts (`content/scripts/door_switch/*.vscript.json`, graphs of events, flow and data whose Lua the engine generates as it loads them): a crate falls onto a pressure plate, whose script counts what rests on it and emits `plate_down` (and `plate_up` once the last thing leaves); the door's script slides it up while the plate is down and back down once it is released, and the lamp's lights the lamp over the doorway in the meantime; each script logs what it did.
++- `cutscene` plays a short cutscene authored as a sequence (`content/cutscenes/arrival.sequence.json`, a timeline of tracks the engine's sequence player plays on the scene's nodes by name): a director script on the root (`content/scripts/cutscene/director.lua`) starts the root's `sequence_player` from Lua once the actor (`content/scripts/cutscene/actor.lua`) has spawned the robot model, and plays it again two seconds after it ends. The sequence cuts to a camera that tracks the robot as it walks the path to the stage (its walk and idle clips played on its animator), then to a close shot of the stage, where a spotlight comes on, the trophy rises turning and the speaker plays; it emits `robot_arrived`, `trophy_shown` and `cutscene_done`, which the director logs, and once it ends the game's own camera renders again.
+ 
+ ## Conventions
+ 
+diff --git a/content/cutscenes/arrival.sequence.json b/content/cutscenes/arrival.sequence.json
+new file mode 100644
+index 0000000..96d570b
+--- /dev/null
++++ b/content/cutscenes/arrival.sequence.json
+@@ -0,0 +1,191 @@
++{
++    "format": "alphaengine.sequence",
++    "version": 1,
++    "length": 8.0,
++    "tracks": [
++        {
++            "type": "camera",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "camera": "shot_track"
++                },
++                {
++                    "time": 4.0,
++                    "camera": "shot_close"
++                }
++            ]
++        },
++        {
++            "type": "transform",
++            "target": "shot_track",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "position": [
++                        -4.0,
++                        -4.0,
++                        1.6
++                    ]
++                },
++                {
++                    "time": 4.0,
++                    "position": [
++                        2.0,
++                        -4.0,
++                        1.6
++                    ]
++                }
++            ]
++        },
++        {
++            "type": "transform",
++            "target": "robot",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "position": [
++                        -4.0,
++                        0.0,
++                        0.0
++                    ]
++                },
++                {
++                    "time": 0.5,
++                    "position": [
++                        -4.0,
++                        0.0,
++                        0.0
++                    ]
++                },
++                {
++                    "time": 4.5,
++                    "position": [
++                        2.0,
++                        0.0,
++                        0.0
++                    ]
++                }
++            ]
++        },
++        {
++            "type": "animation",
++            "target": "hips",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "clip": "idle",
++                    "fade": 0.0
++                },
++                {
++                    "time": 0.5,
++                    "clip": "walk",
++                    "fade": 0.3
++                },
++                {
++                    "time": 4.5,
++                    "clip": "idle",
++                    "fade": 0.4
++                }
++            ]
++        },
++        {
++            "type": "active",
++            "target": "spotlight",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "active": false
++                },
++                {
++                    "time": 4.6,
++                    "active": true
++                }
++            ]
++        },
++        {
++            "type": "transform",
++            "target": "trophy",
++            "interpolation": "smooth",
++            "keys": [
++                {
++                    "time": 0.0,
++                    "position": [
++                        4.0,
++                        0.0,
++                        -0.6
++                    ],
++                    "rotation": [
++                        1.0,
++                        0.0,
++                        0.0,
++                        0.0
++                    ]
++                },
++                {
++                    "time": 5.0,
++                    "position": [
++                        4.0,
++                        0.0,
++                        -0.6
++                    ],
++                    "rotation": [
++                        1.0,
++                        0.0,
++                        0.0,
++                        0.0
++                    ]
++                },
++                {
++                    "time": 6.5,
++                    "position": [
++                        4.0,
++                        0.0,
++                        0.9
++                    ],
++                    "rotation": [
++                        0.087156,
++                        0.0,
++                        0.0,
++                        0.996195
++                    ]
++                },
++                {
++                    "time": 8.0,
++                    "rotation": [
++                        -0.984808,
++                        0.0,
++                        0.0,
++                        0.173648
++                    ]
++                }
++            ]
++        },
++        {
++            "type": "audio",
++            "target": "speaker",
++            "keys": [
++                {
++                    "time": 5.0
++                }
++            ]
++        },
++        {
++            "type": "event",
++            "keys": [
++                {
++                    "time": 4.5,
++                    "event": "robot_arrived"
++                },
++                {
++                    "time": 6.5,
++                    "event": "trophy_shown"
++                },
++                {
++                    "time": 8.0,
++                    "event": "cutscene_done"
++                }
++            ]
++        }
++    ]
++}
+diff --git a/content/cutscenes/arrival.sequence.json.meta b/content/cutscenes/arrival.sequence.json.meta
+new file mode 100644
+index 0000000..082a220
+--- /dev/null
++++ b/content/cutscenes/arrival.sequence.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "796e1c2836ba2cd86aebb4bf1ae9773e",
++    "importer": "sequence",
++    "settings": {},
++    "source_hash": "a40a7c56b78d86df"
++}
+diff --git a/content/scenes/cutscene.scene.json b/content/scenes/cutscene.scene.json
+new file mode 100644
+index 0000000..f2472e7
+--- /dev/null
++++ b/content/scenes/cutscene.scene.json
+@@ -0,0 +1,613 @@
++{
++    "format": "alphaengine.scene",
++    "version": 3,
++    "nodes": [
++        {
++            "id": 1,
++            "name": "cutscene",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "sequence_player",
++                    "fields": {
++                        "sequence": "cutscenes/arrival.sequence.json",
++                        "autoplay": false,
++                        "loop": false,
++                        "speed": 1.0
++                    }
++                },
++                {
++                    "type": "audio_listener",
++                    "fields": {}
++                },
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/cutscene/director.lua"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 2,
++            "name": "quit",
++            "parent": 1,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/demo/quit_on_escape.lua"
++                    }
++                }
++            ]
++        },
++        {
++            "id": 3,
++            "name": "ambient",
++            "parent": 1,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "ambient",
++                        "color": [
++                            1,
++                            1,
++                            1
++                        ],
++                        "intensity": 0.2
++                    }
++                }
++            ]
++        },
++        {
++            "id": 4,
++            "name": "sun",
++            "parent": 1,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    0
++                ],
++                "rotation": [
++                    0.9504174,
++                    0.04754295,
++                    0.2468707,
++                    -0.18303366
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "directional",
++                        "color": [
++                            1.0,
++                            0.95,
++                            0.88
++                        ],
++                        "intensity": 0.8,
++                        "cast_shadow": true
++                    }
++                }
++            ]
++        },
++        {
++            "id": 5,
++            "name": "camera",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -7.0,
++                    -9.0,
++                    6.0
++                ],
++                "rotation": [
++                    0.883868,
++                    -0.092341,
++                    0.197152,
++                    0.413982
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "camera",
++                    "fields": {
++                        "projection": "perspective",
++                        "field_of_view": 0.9,
++                        "near_clip": 0.1,
++                        "far_clip": 200.0,
++                        "priority": 0,
++                        "main": true
++                    }
++                }
++            ]
++        },
++        {
++            "id": 6,
++            "name": "shot_track",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -4.0,
++                    -4.0,
++                    1.6
++                ],
++                "rotation": [
++                    0.705148,
++                    -0.052592,
++                    0.052592,
++                    0.705148
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "camera",
++                    "fields": {
++                        "projection": "perspective",
++                        "field_of_view": 0.9,
++                        "near_clip": 0.1,
++                        "far_clip": 200.0,
++                        "priority": -1,
++                        "main": false
++                    }
++                }
++            ]
++        },
++        {
++            "id": 7,
++            "name": "shot_close",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    6.6,
++                    -2.6,
++                    1.9
++                ],
++                "rotation": [
++                    0.37993,
++                    -0.110622,
++                    0.045821,
++                    0.917233
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "camera",
++                    "fields": {
++                        "projection": "perspective",
++                        "field_of_view": 0.9,
++                        "near_clip": 0.1,
++                        "far_clip": 200.0,
++                        "priority": -1,
++                        "main": false
++                    }
++                }
++            ]
++        },
++        {
++            "id": 8,
++            "name": "ground",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    0,
++                    0,
++                    -0.1
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:20x12x0.2:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.36,
++                                    0.4,
++                                    0.36,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                }
++            ]
++        },
++        {
++            "id": 9,
++            "name": "path",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -1.0,
++                    0,
++                    0.01
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:7x1.2x0.02:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.55,
++                                    0.5,
++                                    0.42,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                }
++            ]
++        },
++        {
++            "id": 10,
++            "name": "stage",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    4.0,
++                    0,
++                    0.15
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:2.4x2.4x0.3:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.5,
++                                    0.5,
++                                    0.56,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.5
++                            }
++                        }
++                    }
++                }
++            ]
++        },
++        {
++            "id": 11,
++            "name": "trophy",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    4.0,
++                    0,
++                    -0.6
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.6x0.6x0.6:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.9,
++                                    0.7,
++                                    0.2,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.3,
++                                "emissive": [
++                                    0.3,
++                                    0.22,
++                                    0.05
++                                ]
++                            }
++                        }
++                    }
++                }
++            ]
++        },
++        {
++            "id": 12,
++            "name": "spotlight",
++            "parent": null,
++            "active": false,
++            "transform": {
++                "position": [
++                    4.0,
++                    0.0,
++                    3.6
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.25x0.25x0.1:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    1.0,
++                                    0.95,
++                                    0.8,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7,
++                                "emissive": [
++                                    5.0,
++                                    4.6,
++                                    3.6
++                                ]
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "light",
++                    "fields": {
++                        "kind": "point",
++                        "color": [
++                            1.0,
++                            0.92,
++                            0.75
++                        ],
++                        "intensity": 30.0,
++                        "cast_shadow": false,
++                        "range": 0.0,
++                        "constant_attenuation": 1.0,
++                        "linear_attenuation": 0.0,
++                        "quadratic_attenuation": 1.0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 13,
++            "name": "speaker",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    4.0,
++                    1.6,
++                    0.8
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "mesh",
++                    "fields": {
++                        "mesh": "box:0.4x0.4x0.6:1x1x1:position_uv_normal_tangent",
++                        "material": {
++                            "type": "standard",
++                            "fields": {
++                                "base_color": [
++                                    0.2,
++                                    0.2,
++                                    0.22,
++                                    1.0
++                                ],
++                                "metalness": 0.0,
++                                "roughness": 0.7
++                            }
++                        }
++                    }
++                },
++                {
++                    "type": "audio_source",
++                    "fields": {
++                        "clip": "audio/dialogue.ogg",
++                        "gain": 1.0,
++                        "loop": false,
++                        "play_on_attach": false,
++                        "bus": "effects",
++                        "spatial": true,
++                        "min_distance": 2.0,
++                        "max_distance": 40.0
++                    }
++                }
++            ]
++        },
++        {
++            "id": 14,
++            "name": "robot",
++            "parent": null,
++            "active": true,
++            "transform": {
++                "position": [
++                    -4.0,
++                    0.0,
++                    0.0
++                ],
++                "rotation": [
++                    1.0,
++                    0.0,
++                    0.0,
++                    0.0
++                ],
++                "scale": [
++                    1.0,
++                    1.0,
++                    1.0
++                ]
++            },
++            "components": [
++                {
++                    "type": "lua_behavior",
++                    "fields": {
++                        "script": "scripts/cutscene/actor.lua"
++                    }
++                }
++            ]
++        }
++    ]
++}
+diff --git a/content/scenes/cutscene.scene.json.meta b/content/scenes/cutscene.scene.json.meta
+new file mode 100644
+index 0000000..dfa2643
+--- /dev/null
++++ b/content/scenes/cutscene.scene.json.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "4d355ea9c024e138b8dc63d6461e720c",
++    "importer": "scene",
++    "settings": {},
++    "source_hash": "0c8b0e2aed80715c"
++}
+diff --git a/content/scripts/cutscene/actor.lua b/content/scripts/cutscene/actor.lua
+new file mode 100644
+index 0000000..a87d272
+--- /dev/null
++++ b/content/scripts/cutscene/actor.lua
+@@ -0,0 +1,20 @@
++-- The cutscene sample's actor (projects/cutscene): spawns the robot
++-- model (models/robot/robot.gltf) under its node and emits "actor_ready"
++-- once it stands there, so the director starts the sequence, which walks
++-- the node and plays the robot's clips on its animator (on the model's
++-- "hips" node), only once there is a robot to move.
++local actor = {
++    properties = {
++        model = "models/robot/robot.gltf",
++    },
++}
++
++function actor:on_start()
++    self.node:add_model(assets.model(self.model), function(min)
++        if min then
++            events.emit("actor_ready")
++        end
++    end)
++end
++
++return actor
+diff --git a/content/scripts/cutscene/actor.lua.meta b/content/scripts/cutscene/actor.lua.meta
+new file mode 100644
+index 0000000..2ed9f3a
+--- /dev/null
++++ b/content/scripts/cutscene/actor.lua.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "d0467726576ce05baf2b2100ec1b9e1e",
++    "importer": "script",
++    "settings": {},
++    "source_hash": "349556200e04e917"
++}
+diff --git a/content/scripts/cutscene/director.lua b/content/scripts/cutscene/director.lua
+new file mode 100644
+index 0000000..d5699e9
+--- /dev/null
++++ b/content/scripts/cutscene/director.lua
+@@ -0,0 +1,51 @@
++-- Plays the cutscene sample's sequence (projects/cutscene,
++-- cutscenes/arrival.sequence.json) through its node's sequence player once
++-- the robot has spawned, logs the events the sequence emits as it passes
++-- them, and plays it again a while after it ends, so a headless run sees
++-- it more than once. The sequence moves the robot along the path, cuts
++-- from a camera that tracks it to a close shot of the stage, lights the
++-- stage, raises the trophy and plays the speaker; between two showings
++-- the game's own camera renders.
++local director = {
++    properties = {
++        replay_seconds = 2.0, -- seconds between the end of a showing and the next
++        showings = 0, -- how many times the sequence has started
++    },
++}
++
++function director:on_start()
++    self.player = self.node:get_component("sequence_player")
++    self.wait = nil
++    events.on("actor_ready", function()
++        self:show()
++    end)
++    events.on("robot_arrived", function(event)
++        log.info(string.format("cutscene: the robot has arrived (%.1f s)", event.time))
++    end)
++    events.on("trophy_shown", function(event)
++        log.info(string.format("cutscene: the trophy is shown (%.1f s)", event.time))
++    end)
++    events.on("cutscene_done", function(event)
++        log.info(string.format("cutscene: showing %d is over (%.1f s, from %s)", self.showings, event.time,
++            event.sequence.name))
++        self.wait = self.replay_seconds
++    end)
++end
++
++function director:show()
++    self.showings = self.showings + 1
++    log.info(string.format("cutscene: showing %d of %.1f s starts", self.showings, self.player:length()))
++    self.player:play()
++end
++
++function director:on_update(dt)
++    if self.wait ~= nil and not self.player:is_playing() then
++        self.wait = self.wait - dt
++        if self.wait <= 0 then
++            self.wait = nil
++            self:show()
++        end
++    end
++end
++
++return director
+diff --git a/content/scripts/cutscene/director.lua.meta b/content/scripts/cutscene/director.lua.meta
+new file mode 100644
+index 0000000..c06284c
+--- /dev/null
++++ b/content/scripts/cutscene/director.lua.meta
+@@ -0,0 +1,8 @@
++{
++    "format": "alphaengine.meta",
++    "version": 1,
++    "guid": "c1f3a10a87d7e57504a5ed7820acb782",
++    "importer": "script",
++    "settings": {},
++    "source_hash": "e1124c5b3faee4b2"
++}
+diff --git a/projects/cutscene/project.json b/projects/cutscene/project.json
+new file mode 100644
+index 0000000..b6c8215
+--- /dev/null
++++ b/projects/cutscene/project.json
+@@ -0,0 +1,7 @@
++{
++    "format": "alphaengine.project",
++    "version": 1,
++    "name": "Cutscene",
++    "content_root": "../../content",
++    "startup_scene": "scenes/cutscene.scene.json"
++}
+-- 
+2.43.0
+
