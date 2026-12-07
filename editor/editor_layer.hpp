@@ -753,13 +753,17 @@ namespace editor
         bool auto_scroll{true};
     };
 
-    /** @brief The Inspector panel's name field. */
+    /** @brief The Inspector panel's name field and the outcome of its last scatter bake. */
     struct inspector_state
     {
         // The node whose name name_buffer was filled from; the buffer is
         // refilled when the selection changes.
         runtime::node_handle name_node;
         std::array<char, 128> name_buffer{};
+        // The node the last scatter bake was of, and why it failed (empty
+        // when it did not).
+        runtime::node_handle scatter_bake_node;
+        std::string scatter_bake_error;
     };
 
     /** @brief The Profiler panel's rolling frame-time history. */
@@ -1216,6 +1220,8 @@ namespace editor
 
         // inspector_panel.cpp
         void draw_inspector_window();
+        // The selected node's scatter component's bake state, Bake and Clear bake (scatter_bake.hpp).
+        void draw_scatter_bake(runtime::node& node);
 
         // gizmo.cpp
         void draw_gizmo_controls();
