@@ -21,7 +21,7 @@ namespace
 
 TEST_CASE("ui inspector: the palette makes every widget kind, each a widget the engine reads back")
 {
-    CHECK(editor::widget_palette().size() == 14);
+    CHECK(editor::widget_palette().size() == 15);
     ui::document doc;
     for (const ui::widget_kind kind : editor::widget_palette())
     {
@@ -31,7 +31,7 @@ TEST_CASE("ui inspector: the palette makes every widget kind, each a widget the 
     std::string error;
     const std::optional<ui::document> read = ui::parse_document(text, error);
     REQUIRE_MESSAGE(read.has_value(), error);
-    REQUIRE(read->widgets.size() == 14);
+    REQUIRE(read->widgets.size() == 15);
     const auto find = [&read](std::string_view name)
     {
         return *std::find_if(
@@ -41,6 +41,8 @@ TEST_CASE("ui inspector: the palette makes every widget kind, each a widget the 
     CHECK(find("slider").max == std::optional<float>{1.0f});
     CHECK(find("text_field").placeholder == "Type here");
     CHECK(find("list_view").items == std::optional<int>{3});
+    CHECK(editor::inline_value(find("shape"), "shape") == std::optional<std::string>{"ellipse"});
+    CHECK(editor::shape_properties().size() == 6);
 
     // The designer adds each kind with those fields.
     editor::ui_designer design;

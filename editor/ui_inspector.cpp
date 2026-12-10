@@ -21,7 +21,7 @@ namespace editor
         using kind = ui::widget_kind;
         using scope = layout_property::scope;
 
-        constexpr std::array<kind, 14> k_palette{kind::group,
+        constexpr std::array<kind, 15> k_palette{kind::group,
                                                  kind::panel,
                                                  kind::label,
                                                  kind::button,
@@ -34,7 +34,8 @@ namespace editor
                                                  kind::scroll_view,
                                                  kind::list_view,
                                                  kind::tab_view,
-                                                 kind::dialog};
+                                                 kind::dialog,
+                                                 kind::shape};
 
         const std::vector<std::string_view> k_align{
             "flex-start", "center", "flex-end", "stretch", "baseline", "space-between", "space-around", "space-evenly"};
@@ -67,6 +68,15 @@ namespace editor
             layout_property{"left", {}, scope::item},
             layout_property{"top", {}, scope::item},
             layout_property{"aspect-ratio", {}, scope::item},
+        };
+
+        const std::array<layout_property, 6> k_shape{
+            layout_property{"shape", {"none", "rect", "ellipse", "arc", "line", "polygon"}, scope::item},
+            layout_property{"shape-points", {}, scope::item},
+            layout_property{"arc-start", {}, scope::item},
+            layout_property{"arc-sweep", {}, scope::item},
+            layout_property{"shape-value", {}, scope::item},
+            layout_property{"stroke-linecap", {"butt", "round", "square"}, scope::item},
         };
     } // namespace
 
@@ -111,7 +121,6 @@ namespace editor
             entry.rect.size = core::math::vec2{200.0f, 16.0f};
             break;
         case kind::image:
-        case kind::shape:
             entry.rect.size = core::math::vec2{64.0f, 64.0f};
             break;
         case kind::text_field:
@@ -130,6 +139,10 @@ namespace editor
             entry.value = 0.0f;
             entry.rect.size = core::math::vec2{320.0f, 200.0f};
             break;
+        case kind::shape:
+            entry.rect.size = core::math::vec2{64.0f, 64.0f};
+            entry.inline_style.push_back(ui::declaration{"shape", "ellipse"});
+            break;
         }
         return entry;
     }
@@ -137,6 +150,11 @@ namespace editor
     std::span<const layout_property> layout_properties()
     {
         return k_layout;
+    }
+
+    std::span<const layout_property> shape_properties()
+    {
+        return k_shape;
     }
 
     std::optional<std::string> inline_value(const ui::widget& entry, std::string_view property)
