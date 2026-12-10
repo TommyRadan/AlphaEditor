@@ -307,6 +307,9 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "UI inspector rehearsal: every edit undone" "$log_dir/smoke-editor-ui-styles.log"; then
         record "smoke editor ui inspector" FAIL "the widget kinds, layout and text key were not inspected and undone"
     fi
+    if ! grep -q "UI preview rehearsal: every edit undone" "$log_dir/smoke-editor-ui-styles.log"; then
+        record "smoke editor ui previews" FAIL "the previews' safe area and right-to-left text were not checked and undone"
+    fi
     # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
     # model in the scene and undoes it, with synchronization validation.
     smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$project_frames" -- \

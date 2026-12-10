@@ -104,6 +104,8 @@ target_sources(alpha_editor PRIVATE
     ui_designer.hpp
     ui_inspector.cpp
     ui_inspector.hpp
+    ui_preview.cpp
+    ui_preview.hpp
     ui_style_editing.cpp
     ui_style_editing.hpp
     ui_designer_panel.cpp

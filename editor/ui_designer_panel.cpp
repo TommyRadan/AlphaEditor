@@ -4,7 +4,8 @@
 /**
  * @file ui_designer_panel.cpp
  * @brief The UI Designer panel: a UI document's widget tree, a canvas that
- *        previews it at a chosen resolution, where a widget is selected by a
+ *        previews it on screens side by side (sizes, scales and safe areas,
+ *        its text in a chosen locale), where a widget is selected by a
  *        click and moved by a drag, an inspector for the selected widget's
  *        rect, look and layout, and the document's styles.
  *
@@ -45,21 +46,8 @@ namespace editor
         namespace ui = rendering_engine::ui;
         namespace math = core::math;
 
-        struct resolution
-        {
-            const char* name;
-            float width;
-            float height;
-        };
-
-        constexpr std::array<resolution, 6> resolutions = {{
-            {"1280 x 720", 1280.0f, 720.0f},
-            {"1920 x 1080", 1920.0f, 1080.0f},
-            {"2560 x 1440", 2560.0f, 1440.0f},
-            {"640 x 360", 640.0f, 360.0f},
-            {"1024 x 768", 1024.0f, 768.0f},
-            {"1080 x 1920 (portrait)", 1080.0f, 1920.0f},
-        }};
+        // The most previews the canvas shows side by side.
+        constexpr std::size_t k_max_previews = 4;
 
         struct named_point
         {
@@ -229,12 +217,29 @@ namespace editor
             }
             if (ImGui::BeginMenu("View"))
             {
-                for (std::size_t index = 0; index < resolutions.size(); ++index)
+                if (ImGui::BeginMenu("Preview on"))
                 {
-                    if (ImGui::MenuItem(resolutions[index].name, nullptr, state.resolution == static_cast<int>(index)))
+                    for (const ui_preview& preset : preview_presets())
                     {
-                        state.resolution = static_cast<int>(index);
+                        if (ImGui::MenuItem(preset.name.c_str(),
+                                            nullptr,
+                                            state.previews.size() == 1 && state.previews[0] == preset))
+                        {
+                            state.previews = {preset};
+                        }
                     }
+                    ImGui::EndMenu();
+                }
+                if (ImGui::BeginMenu("Add preview", state.previews.size() < k_max_previews))
+                {
+                    for (const ui_preview& preset : preview_presets())
+                    {
+                        if (ImGui::MenuItem(preset.name.c_str()))
+                        {
+                            state.previews.push_back(preset);
+                        }
+                    }
+                    ImGui::EndMenu();
                 }
                 ImGui::Separator();
                 ImGui::MenuItem("Outline groups and labels", nullptr, &state.show_boxes);
@@ -258,17 +263,14 @@ namespace editor
             state.message = design.save_as(state.path.data(), error) ? "saved " + design.path() : error;
         }
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(170.0f);
-        if (ImGui::BeginCombo("preview", resolutions[static_cast<std::size_t>(state.resolution)].name))
+        if (ImGui::Button("Previews"))
         {
-            for (std::size_t index = 0; index < resolutions.size(); ++index)
-            {
-                if (ImGui::Selectable(resolutions[index].name, state.resolution == static_cast<int>(index)))
-                {
-                    state.resolution = static_cast<int>(index);
-                }
-            }
-            ImGui::EndCombo();
+            ImGui::OpenPopup("ui_designer_previews");
+        }
+        if (ImGui::BeginPopup("ui_designer_previews"))
+        {
+            draw_ui_designer_previews();
+            ImGui::EndPopup();
         }
         if (!state.message.empty())
         {
@@ -464,160 +466,331 @@ namespace editor
         return true;
     }
 
+    void editor_layer::draw_ui_designer_previews()
+    {
+        ui_designer_state& state = m_ui_designer;
+        if (!state.tables.has_value() && m_context != nullptr)
+        {
+            state.tables = load_string_tables(m_context->asset_database());
+        }
+        ImGui::SetNextItemWidth(200.0f);
+        const std::string shown = state.preview_locale.empty() ? "(own text)" : state.preview_locale;
+        if (ImGui::BeginCombo("text in", shown.c_str()))
+        {
+            if (ImGui::Selectable("(own text)", state.preview_locale.empty()))
+            {
+                state.preview_locale.clear();
+            }
+            const std::vector<std::string> locales =
+                state.tables.has_value() ? table_locales(*state.tables) : std::vector<std::string>{};
+            for (const std::string& locale : locales)
+            {
+                const std::string label = right_to_left_locale(locale) ? locale + " (rtl)" : locale;
+                if (ImGui::Selectable(label.c_str(), locale == state.preview_locale))
+                {
+                    state.preview_locale = locale;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        std::optional<std::size_t> removed;
+        for (std::size_t index = 0; index < state.previews.size(); ++index)
+        {
+            ImGui::PushID(static_cast<int>(index));
+            ui_preview edited = state.previews[index];
+            ImGui::SeparatorText(preview_label(edited).c_str());
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::BeginCombo("preset", edited.name.empty() ? "(custom)" : edited.name.c_str()))
+            {
+                for (const ui_preview& preset : preview_presets())
+                {
+                    if (ImGui::Selectable(preset.name.c_str(), preset == edited))
+                    {
+                        edited = preset;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            std::array<float, 2> size{edited.width, edited.height};
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::DragFloat2("size (px)", size.data(), 1.0f, 16.0f, 16384.0f, "%.0f"))
+            {
+                edited.width = size[0];
+                edited.height = size[1];
+                edited.name.clear();
+            }
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::DragFloat("scale", &edited.scale, 0.05f, 0.25f, 8.0f, "%.2fx"))
+            {
+                edited.name.clear();
+            }
+            std::array<float, 4> safe{
+                edited.safe_area.top, edited.safe_area.right, edited.safe_area.bottom, edited.safe_area.left};
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::DragFloat4("safe area (px)", safe.data(), 1.0f, 0.0f, 4096.0f, "%.0f"))
+            {
+                edited.safe_area = ui::box_sides{safe[0], safe[1], safe[2], safe[3]};
+                edited.name.clear();
+            }
+            ImGui::SetItemTooltip("Top, right, bottom and left: the pixels of each edge outside the safe area.");
+            ImGui::SetNextItemWidth(200.0f);
+            if (ImGui::DragFloat("safe area margin (pt)", &edited.safe_area_margin, 0.5f, 0.0f, 256.0f, "%.0f"))
+            {
+                edited.name.clear();
+            }
+            state.previews[index] = clamped(std::move(edited));
+            if (state.previews.size() > 1 && ImGui::SmallButton("Remove"))
+            {
+                removed = index;
+            }
+            ImGui::PopID();
+        }
+        if (removed.has_value())
+        {
+            state.previews.erase(state.previews.begin() + static_cast<std::ptrdiff_t>(*removed));
+        }
+        ImGui::Separator();
+        ImGui::BeginDisabled(state.previews.size() >= k_max_previews);
+        if (ImGui::Button("Add preview"))
+        {
+            state.previews.push_back(state.previews.back());
+        }
+        ImGui::EndDisabled();
+    }
+
     void editor_layer::draw_ui_designer_canvas()
     {
         ui_designer_state& state = m_ui_designer;
         ui_designer& design = state.design;
-        const resolution& size = resolutions[static_cast<std::size_t>(state.resolution)];
-        const math::vec2 drawable_size{size.width, size.height};
-        const ui::rect drawable = ui::drawable_rect(drawable_size);
+        if (state.previews.empty())
+        {
+            state.previews.push_back(preview_presets()[0]);
+        }
+        load_ui_designer_stylesheets(false);
+        if (!state.preview_locale.empty() && !state.tables.has_value() && m_context != nullptr)
+        {
+            state.tables = load_string_tables(m_context->asset_database());
+        }
+        const string_tables* tables =
+            state.preview_locale.empty() || !state.tables.has_value() ? nullptr : &*state.tables;
+        const std::vector<ui::computed_style> styles =
+            preview_styles(design.doc(), state.sheets, design.selection(), state.forced_states);
 
-        // The preview, fitted into the space left and centred in it.
+        // The previews side by side, each fitted into its share of the space left, under its name.
         const ImVec2 available = ImGui::GetContentRegionAvail();
         const ImVec2 region{std::max(available.x, 64.0f), std::max(available.y, 64.0f)};
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("canvas", region);
         const bool hovered = ImGui::IsItemHovered();
-        const float scale = std::min((region.x - 16.0f) / size.width, (region.y - 16.0f) / size.height);
-        const ImVec2 top_left{origin.x + (region.x - size.width * scale) * 0.5f,
-                              origin.y + (region.y - size.height * scale) * 0.5f};
-        const auto to_screen = [&](const math::vec2& point)
-        { return ImVec2{top_left.x + point.x * scale, top_left.y + point.y * scale}; };
-        const auto to_ui = [&](const ImVec2& point)
-        { return math::vec2{(point.x - top_left.x) / scale, (point.y - top_left.y) / scale}; };
-
         ImDrawList* draw = ImGui::GetWindowDrawList();
-        const ImVec2 screen_max{top_left.x + size.width * scale, top_left.y + size.height * scale};
-        draw->AddRectFilled(top_left, screen_max, IM_COL32(48, 52, 60, 255));
-        draw->AddRect(top_left, screen_max, IM_COL32(120, 120, 130, 255));
-
-        load_ui_designer_stylesheets(false);
-        const std::vector<ui::computed_style> styles =
-            preview_styles(design.doc(), state.sheets, design.selection(), state.forced_states);
-        const std::vector<ui::placed_widget> placed = ui::place_document(design.doc(), styles);
-        for (const ui::placed_widget& entry : placed)
+        const float caption = ImGui::GetTextLineHeightWithSpacing();
+        const float share = region.x / static_cast<float>(state.previews.size());
+        const ImVec2 mouse = ImGui::GetMousePos();
+        for (std::size_t index = 0; index < state.previews.size(); ++index)
         {
-            ImVec2 clip_min = top_left;
-            ImVec2 clip_max = screen_max;
-            if (entry.clip)
+            const ui_preview& preview = state.previews[index];
+            const math::vec2 drawable_size = preview_drawable(preview);
+            const ui::rect drawable = ui::drawable_rect(drawable_size);
+            const ImVec2 cell{origin.x + share * static_cast<float>(index), origin.y};
+            const ImVec2 cell_size{share, region.y};
+            const float fit = std::max(
+                std::min((cell_size.x - 16.0f) / drawable_size.x, (cell_size.y - 16.0f - caption) / drawable_size.y),
+                0.01f);
+            const ImVec2 top_left{cell.x + (cell_size.x - drawable_size.x * fit) * 0.5f,
+                                  cell.y + caption + (cell_size.y - caption - drawable_size.y * fit) * 0.5f};
+            const auto to_screen = [&](const math::vec2& point)
+            { return ImVec2{top_left.x + point.x * fit, top_left.y + point.y * fit}; };
+            const auto to_ui = [&](const ImVec2& point)
+            { return math::vec2{(point.x - top_left.x) / fit, (point.y - top_left.y) / fit}; };
+            const ImVec2 screen_max{top_left.x + drawable_size.x * fit, top_left.y + drawable_size.y * fit};
+            const bool over = hovered && mouse.x >= top_left.x && mouse.y >= top_left.y && mouse.x < screen_max.x &&
+                              mouse.y < screen_max.y;
+
+            std::string title = preview_label(preview);
+            if (!state.preview_locale.empty())
             {
-                const ui::rect clip = entry.clip->resolve(drawable);
-                clip_min =
-                    ImVec2{std::max(clip_min.x, to_screen(clip.min).x), std::max(clip_min.y, to_screen(clip.min).y)};
-                clip_max =
-                    ImVec2{std::min(clip_max.x, to_screen(clip.max).x), std::min(clip_max.y, to_screen(clip.max).y)};
+                title += "  " + state.preview_locale + (right_to_left_locale(state.preview_locale) ? " (rtl)" : "");
             }
-            draw->PushClipRect(clip_min, clip_max, true);
-            const std::array<math::vec2, 4> box = corners(entry.rect, drawable);
-            const ImVec2 quad[4] = {to_screen(box[0]), to_screen(box[1]), to_screen(box[2]), to_screen(box[3])};
-            switch (entry.source->kind)
+            draw->AddText(ImVec2{top_left.x, top_left.y - caption}, IM_COL32(200, 200, 200, 220), title.c_str());
+            draw->AddRectFilled(top_left, screen_max, IM_COL32(48, 52, 60, 255));
+            draw->AddRect(top_left, screen_max, IM_COL32(120, 120, 130, 255));
+
+            // Text at the preview's scale: each line in the direction it reads, a right-to-left one aligned to the
+            // block's right edge, as a label draws it; the block's pivot at @p pivot_point.
+            const auto draw_text = [&](const ui::widget& source,
+                                       float font_size,
+                                       const ImVec2& pivot_point,
+                                       const math::vec2& pivot,
+                                       ImU32 colour)
             {
-            case ui::widget_kind::panel:
-                draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
-                break;
-            case ui::widget_kind::label:
-            {
-                // The text as the label sets it: its block's pivot at the label's pivot point.
-                const char* text = entry.source->text.c_str();
-                const float font_size = entry.font_size * scale;
-                const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text);
-                const ImVec2 pivot = to_screen(entry.rect.resolved_pivot(drawable));
-                const ImVec2 at{pivot.x - entry.rect.pivot.x * extent.x, pivot.y - entry.rect.pivot.y * extent.y};
-                draw->AddText(ImGui::GetFont(), font_size, at, to_imgui(entry.color), text);
-                if (state.show_boxes)
+                const preview_text shown = widget_preview_text(source, tables, state.preview_locale);
+                std::vector<float> widths;
+                widths.reserve(shown.lines.size());
+                float block_width = 0.0f;
+                for (const preview_line& line : shown.lines)
                 {
-                    draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(255, 255, 255, 60));
+                    widths.push_back(ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, line.text.c_str()).x);
+                    block_width = std::max(block_width, widths.back());
                 }
-                break;
-            }
-            case ui::widget_kind::group:
-                if (state.show_boxes)
+                const float block_height = font_size * static_cast<float>(shown.lines.size());
+                const ImVec2 at{pivot_point.x - pivot.x * block_width, pivot_point.y - pivot.y * block_height};
+                for (std::size_t line = 0; line < shown.lines.size(); ++line)
                 {
-                    draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(160, 200, 255, 90));
-                }
-                break;
-            case ui::widget_kind::button:
-            case ui::widget_kind::toggle:
-            case ui::widget_kind::slider:
-            case ui::widget_kind::progress_bar:
-            case ui::widget_kind::image:
-            case ui::widget_kind::scroll_view:
-            case ui::widget_kind::list_view:
-            case ui::widget_kind::tab_view:
-            case ui::widget_kind::dropdown:
-            case ui::widget_kind::dialog:
-            case ui::widget_kind::text_field:
-            {
-                // An interactive widget's parts are the game's to draw; the preview shows its box in its colour,
-                // outlined, with its text, if any, centred in it.
-                draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
-                draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(20, 20, 24, 200));
-                if (!entry.source->text.empty())
-                {
-                    const char* text = entry.source->text.c_str();
-                    const float font_size = entry.font_size * scale;
-                    const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text);
-                    const ImVec2 centre{(quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25f,
-                                        (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25f};
+                    const float x = shown.lines[line].right_to_left ? at.x + block_width - widths[line] : at.x;
                     draw->AddText(ImGui::GetFont(),
                                   font_size,
-                                  ImVec2{centre.x - extent.x * 0.5f, centre.y - extent.y * 0.5f},
-                                  IM_COL32(20, 20, 24, 255),
-                                  text);
+                                  ImVec2{x, at.y + font_size * static_cast<float>(line)},
+                                  colour,
+                                  shown.lines[line].text.c_str());
                 }
-                break;
-            }
-            }
-            draw->PopClipRect();
-        }
+            };
 
-        // The selection: its rect, its pivot and its anchors.
-        if (const ui::widget* selected = design.selected())
-        {
+            const std::vector<ui::placed_widget> placed = place_preview(design.doc(), styles, preview);
             for (const ui::placed_widget& entry : placed)
             {
-                if (entry.source != selected)
+                ImVec2 clip_min = top_left;
+                ImVec2 clip_max = screen_max;
+                if (entry.clip)
                 {
-                    continue;
+                    const ui::rect clip = entry.clip->resolve(drawable);
+                    clip_min = ImVec2{std::max(clip_min.x, to_screen(clip.min).x),
+                                      std::max(clip_min.y, to_screen(clip.min).y)};
+                    clip_max = ImVec2{std::min(clip_max.x, to_screen(clip.max).x),
+                                      std::min(clip_max.y, to_screen(clip.max).y)};
                 }
+                draw->PushClipRect(clip_min, clip_max, true);
                 const std::array<math::vec2, 4> box = corners(entry.rect, drawable);
-                draw->AddQuad(to_screen(box[0]),
-                              to_screen(box[1]),
-                              to_screen(box[2]),
-                              to_screen(box[3]),
-                              IM_COL32(255, 200, 40, 255),
-                              2.0f);
-                draw->AddCircleFilled(
-                    to_screen(entry.rect.resolved_pivot(drawable)), 4.0f, IM_COL32(255, 200, 40, 255));
-                const math::vec2 anchor_min = entry.rect.anchor_min * drawable_size;
-                const math::vec2 anchor_max = entry.rect.anchor_max * drawable_size;
-                draw->AddTriangleFilled(to_screen(anchor_min),
-                                        ImVec2{to_screen(anchor_min).x - 6.0f, to_screen(anchor_min).y - 10.0f},
-                                        ImVec2{to_screen(anchor_min).x + 6.0f, to_screen(anchor_min).y - 10.0f},
-                                        IM_COL32(120, 220, 120, 255));
-                if (anchor_max != anchor_min)
+                const ImVec2 quad[4] = {to_screen(box[0]), to_screen(box[1]), to_screen(box[2]), to_screen(box[3])};
+                const float font_size = entry.font_size * preview.scale * fit;
+                switch (entry.source->kind)
                 {
-                    draw->AddTriangleFilled(to_screen(anchor_max),
-                                            ImVec2{to_screen(anchor_max).x - 6.0f, to_screen(anchor_max).y + 10.0f},
-                                            ImVec2{to_screen(anchor_max).x + 6.0f, to_screen(anchor_max).y + 10.0f},
-                                            IM_COL32(120, 220, 120, 255));
+                case ui::widget_kind::panel:
+                    draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
+                    break;
+                case ui::widget_kind::label:
+                    // The text as the label sets it: its block's pivot at the label's pivot point.
+                    draw_text(*entry.source,
+                              font_size,
+                              to_screen(entry.rect.resolved_pivot(drawable)),
+                              entry.rect.pivot,
+                              to_imgui(entry.color));
+                    if (state.show_boxes)
+                    {
+                        draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(255, 255, 255, 60));
+                    }
+                    break;
+                case ui::widget_kind::group:
+                    if (state.show_boxes)
+                    {
+                        draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(160, 200, 255, 90));
+                    }
+                    break;
+                case ui::widget_kind::button:
+                case ui::widget_kind::toggle:
+                case ui::widget_kind::slider:
+                case ui::widget_kind::progress_bar:
+                case ui::widget_kind::image:
+                case ui::widget_kind::scroll_view:
+                case ui::widget_kind::list_view:
+                case ui::widget_kind::tab_view:
+                case ui::widget_kind::dropdown:
+                case ui::widget_kind::dialog:
+                case ui::widget_kind::text_field:
+                {
+                    // An interactive widget's parts are the game's to draw; the preview shows its box in its
+                    // colour, outlined, with its text, if any, centred in it.
+                    draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
+                    draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(20, 20, 24, 200));
+                    if (!entry.source->text.empty() || !entry.source->text_key.empty())
+                    {
+                        const ImVec2 centre{(quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25f,
+                                            (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25f};
+                        draw_text(*entry.source, font_size, centre, ui::anchor::center, IM_COL32(20, 20, 24, 255));
+                    }
+                    break;
+                }
+                }
+                draw->PopClipRect();
+            }
+
+            // The display's safe area, and inside it where a safe-area widget keeps to.
+            if (preview.safe_area != ui::box_sides{})
+            {
+                const ui::rect safe = safe_area_rect(preview);
+                draw->AddRect(to_screen(safe.min), to_screen(safe.max), IM_COL32(255, 110, 110, 200));
+                const ui::rect content = safe_area_content_rect(preview);
+                if (content.min != safe.min || content.max != safe.max)
+                {
+                    draw->AddRect(to_screen(content.min), to_screen(content.max), IM_COL32(255, 110, 110, 90));
                 }
             }
-        }
 
-        // A click selects what is under it; a drag from there moves it, in preview pixels.
-        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-        {
-            const std::optional<widget_path> hit = design.hit_test(drawable_size, to_ui(ImGui::GetMousePos()));
-            design.select(hit.value_or(widget_path{}));
+            // The selection: its rect, its pivot and its anchors.
             if (const ui::widget* selected = design.selected())
             {
-                state.dragging = true;
-                state.drag_start_x = ImGui::GetMousePos().x;
-                state.drag_start_y = ImGui::GetMousePos().y;
-                state.drag_position = selected->rect.position;
+                for (const ui::placed_widget& entry : placed)
+                {
+                    if (entry.source != selected)
+                    {
+                        continue;
+                    }
+                    const std::array<math::vec2, 4> box = corners(entry.rect, drawable);
+                    draw->AddQuad(to_screen(box[0]),
+                                  to_screen(box[1]),
+                                  to_screen(box[2]),
+                                  to_screen(box[3]),
+                                  IM_COL32(255, 200, 40, 255),
+                                  2.0f);
+                    draw->AddCircleFilled(
+                        to_screen(entry.rect.resolved_pivot(drawable)), 4.0f, IM_COL32(255, 200, 40, 255));
+                    const math::vec2 anchor_min = entry.rect.anchor_min * drawable_size;
+                    const math::vec2 anchor_max = entry.rect.anchor_max * drawable_size;
+                    draw->AddTriangleFilled(to_screen(anchor_min),
+                                            ImVec2{to_screen(anchor_min).x - 6.0f, to_screen(anchor_min).y - 10.0f},
+                                            ImVec2{to_screen(anchor_min).x + 6.0f, to_screen(anchor_min).y - 10.0f},
+                                            IM_COL32(120, 220, 120, 255));
+                    if (anchor_max != anchor_min)
+                    {
+                        draw->AddTriangleFilled(to_screen(anchor_max),
+                                                ImVec2{to_screen(anchor_max).x - 6.0f, to_screen(anchor_max).y + 10.0f},
+                                                ImVec2{to_screen(anchor_max).x + 6.0f, to_screen(anchor_max).y + 10.0f},
+                                                IM_COL32(120, 220, 120, 255));
+                    }
+                }
             }
+
+            if (!over)
+            {
+                continue;
+            }
+            // A click selects what is under it on this preview; a drag from there moves it, in UI points.
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                const std::optional<widget_path> hit = preview_hit_test(placed, preview, to_ui(mouse));
+                design.select(hit.value_or(widget_path{}));
+                if (const ui::widget* selected = design.selected())
+                {
+                    state.dragging = true;
+                    state.drag_start_x = mouse.x;
+                    state.drag_start_y = mouse.y;
+                    state.drag_position = selected->rect.position;
+                    state.drag_scale = fit * preview.scale;
+                }
+            }
+            const math::vec2 at = to_ui(mouse);
+            const math::vec2 points = at / preview.scale;
+            std::array<char, 64> coordinates{};
+            std::snprintf(coordinates.data(),
+                          coordinates.size(),
+                          "%.0f, %.0f px  (%.0f, %.0f pt)",
+                          at.x,
+                          at.y,
+                          points.x,
+                          points.y);
+            draw->AddText(
+                ImVec2{cell.x + 4.0f, origin.y + region.y - caption}, IM_COL32(200, 200, 200, 200), coordinates.data());
         }
+
         if (state.dragging)
         {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || design.selected() == nullptr)
@@ -626,8 +799,8 @@ namespace editor
             }
             else
             {
-                const math::vec2 moved{(ImGui::GetMousePos().x - state.drag_start_x) / scale,
-                                       (ImGui::GetMousePos().y - state.drag_start_y) / scale};
+                const math::vec2 moved{(mouse.x - state.drag_start_x) / state.drag_scale,
+                                       (mouse.y - state.drag_start_y) / state.drag_scale};
                 const math::vec2 position{std::round(state.drag_position.x + moved.x),
                                           std::round(state.drag_position.y + moved.y)};
                 if (position != design.selected()->rect.position)
@@ -635,14 +808,6 @@ namespace editor
                     ui::widget_at(design.modify(), design.selection())->rect.position = position;
                 }
             }
-        }
-        if (hovered)
-        {
-            const math::vec2 at = to_ui(ImGui::GetMousePos());
-            draw->AddText(
-                ImVec2{origin.x + 4.0f, origin.y + 2.0f},
-                IM_COL32(200, 200, 200, 200),
-                (std::to_string(static_cast<int>(at.x)) + ", " + std::to_string(static_cast<int>(at.y))).c_str());
         }
     }
 
@@ -1523,6 +1688,11 @@ namespace editor
         }
         // Each frame the next one is selected, so the inspector draws every kind's fields.
         const int index = frame - k_start;
+        if (index > static_cast<int>(palette.size()) + 2)
+        {
+            rehearse_ui_previews(index - static_cast<int>(palette.size()) - 2);
+            return;
+        }
         if (index > 0 && index < static_cast<int>(palette.size()))
         {
             design.select(widget_path{0, state.inspector_first_child + static_cast<std::size_t>(index)});
@@ -1577,6 +1747,103 @@ namespace editor
             return;
         }
         LOG_INF("editor: UI inspector rehearsal: every edit undone");
+    }
+
+    void editor_layer::rehearse_ui_previews(int step)
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        const widget_path card{0};
+        const auto fail = [&state](const std::string& message)
+        {
+            LOG_ERR("editor: the UI preview rehearsal %s", message.c_str());
+            state.style_rehearsal_frame = -1;
+        };
+        // A phone held sideways with its notch on the left alone, so its safe area is off centre.
+        ui_preview phone = preview_presets()[preview_presets().size() - 2];
+        phone.name.clear();
+        phone.safe_area.right = 0.0f;
+        const auto first_label = [&design]() -> std::optional<widget_path>
+        {
+            for (const ui::placed_widget& entry : ui::place_document(design.doc()))
+            {
+                if (entry.source->kind == ui::widget_kind::label)
+                {
+                    return entry.path;
+                }
+            }
+            return std::nullopt;
+        };
+        if (step == 1)
+        {
+            // Three screens side by side, the card kept to the safe area, a label's text shown in Arabic.
+            ui_preview custom;
+            custom.width = 800.0f;
+            custom.height = 600.0f;
+            custom.scale = 1.5f;
+            state.previews = {preview_presets()[0], phone, custom};
+            state.preview_locale = "ar";
+            std::string error;
+            if (!set_inline_value(*ui::widget_at(design.modify(), card), "safe-area", "true", error))
+            {
+                fail("could not keep the card to the safe area: " + error);
+                return;
+            }
+            design.settle();
+            const std::optional<widget_path> label = first_label();
+            if (!label.has_value())
+            {
+                fail("needs a label in the document");
+                return;
+            }
+            ui::widget_at(design.modify(), *label)->text_key = "localization.greeting";
+            design.settle();
+            design.select(card);
+            return;
+        }
+        if (step != 4)
+        {
+            return;
+        }
+        // The canvas has drawn them: check what it laid out and showed.
+        const std::vector<ui::computed_style> styles = preview_styles(design.doc(), state.sheets, card, 0);
+        const std::vector<ui::placed_widget> placed = place_preview(design.doc(), styles, state.previews[1]);
+        const ui::rect drawable = ui::drawable_rect(preview_drawable(state.previews[1]));
+        const ui::rect card_rect = placed[0].rect.resolve(drawable);
+        const ui::rect content = safe_area_content_rect(state.previews[1]);
+        const float card_centre = (card_rect.min.x + card_rect.max.x) * 0.5f;
+        const float content_centre = (content.min.x + content.max.x) * 0.5f;
+        const std::optional<widget_path> label = first_label();
+        const preview_text text =
+            label.has_value() && state.tables.has_value()
+                ? widget_preview_text(*ui::widget_at(design.doc(), *label), &*state.tables, state.preview_locale)
+                : preview_text{};
+        const bool right_to_left = text.from_key && !text.lines.empty() && text.lines[0].right_to_left;
+        LOG_INF("editor: UI preview rehearsal: %zu previews side by side, the card centred at %.1f px in the phone's "
+                "safe area (its centre %.1f px), the label's text %s in %s",
+                state.previews.size(),
+                static_cast<double>(card_centre),
+                static_cast<double>(content_centre),
+                right_to_left ? "reading right to left" : "not read right to left",
+                state.preview_locale.c_str());
+        if (std::abs(card_centre - content_centre) > 0.5f || std::abs(card_centre - phone.width * 0.5f) < 1.0f ||
+            !right_to_left)
+        {
+            fail("did not keep the card to the phone's safe area or show the label's text right to left");
+            return;
+        }
+        while (design.can_undo())
+        {
+            design.undo();
+        }
+        if (inline_value(*ui::widget_at(design.doc(), card), "safe-area").has_value())
+        {
+            fail("did not undo the card's safe area");
+            return;
+        }
+        state.previews = {preview_presets()[0]};
+        state.preview_locale.clear();
+        LOG_INF("editor: UI preview rehearsal: every edit undone");
         state.style_rehearsal_frame = -1;
     }
 

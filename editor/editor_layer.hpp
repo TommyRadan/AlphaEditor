@@ -56,6 +56,7 @@
 #include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/ui_inspector.hpp>
+#include <editor/ui_preview.hpp>
 #include <editor/ui_style_editing.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
@@ -297,8 +298,10 @@ namespace editor
         std::array<char, 512> font{};
         widget_path fields_for;
         bool fields_valid{false};
-        // The preview resolution, an index into the panel's list of them.
-        int resolution{0};
+        // The screens the canvas previews the document on, side by side, and the locale its text is shown in
+        // (empty: each widget's own text).
+        std::vector<ui_preview> previews{preview_presets()[0]};
+        std::string preview_locale;
         // Whether the canvas outlines groups and labels' boxes.
         bool show_boxes{true};
         // A drag of the selected widget on the canvas: where it started, in screen points, and the widget's position
@@ -307,6 +310,8 @@ namespace editor
         float drag_start_x{0.0f};
         float drag_start_y{0.0f};
         core::math::vec2 drag_position{0.0f, 0.0f};
+        // Screen points per UI point of the preview the drag started on.
+        float drag_scale{1.0f};
         // The selected widget's bindings' text fields, as typed, one per binding, and why the last edit of one was
         // refused.
         struct binding_fields
@@ -1224,6 +1229,8 @@ namespace editor
         // styles.
         bool draw_ui_designer_hierarchy(const std::vector<rendering_engine::ui::widget>& widgets, widget_path& path);
         void draw_ui_designer_canvas();
+        // The previews' screens (each a size, a scale and a safe area) and the locale their text is shown in.
+        void draw_ui_designer_previews();
         void draw_ui_designer_inspector();
         void draw_ui_designer_bindings();
         // The selected widget's kind's own fields (a value and range, a caption, a placeholder, items, an image)
@@ -1244,6 +1251,9 @@ namespace editor
         // Then adds a widget of every kind under the card and selects each in turn, lays the card out as a flex
         // column and gives a label a text key, checking its German text, and undoes it all.
         void rehearse_ui_inspector();
+        // The UI style rehearsal's third part, on the frames after the inspector's: three previews side by side, the
+        // card kept to a phone's safe area and a label's text shown in Arabic, checked and undone.
+        void rehearse_ui_previews(int step);
 
         // -- Visual Script panel (visual_script_panel.cpp) ------------------
 

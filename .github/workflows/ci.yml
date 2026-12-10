@@ -506,6 +506,7 @@ jobs:
             2>&1 | tee smoke-editor-ui-styles.log
           grep -q "UI style rehearsal: a forced state's rule previewed and undone" smoke-editor-ui-styles.log
           grep -q "UI inspector rehearsal: every edit undone" smoke-editor-ui-styles.log
+          grep -q "UI preview rehearsal: every edit undone" smoke-editor-ui-styles.log
 
       # The Assets panel: the editor renders the models' thumbnails
       # off-screen, shows the textures', places the crate model in the
