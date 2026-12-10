@@ -28,6 +28,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/project_files_tests.cpp
     editor/project_settings_tests.cpp
     editor/rebuild_plan_tests.cpp
+    editor/rig_graph_document_tests.cpp
     editor/scatter_bake_tests.cpp
     editor/scene_commands_tests.cpp
     editor/scene_files_tests.cpp

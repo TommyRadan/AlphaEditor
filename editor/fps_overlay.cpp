@@ -80,6 +80,7 @@ namespace editor
         ImGui::MenuItem("Visual Script", nullptr, &m_show.visual_script);
         ImGui::MenuItem("Sequencer", nullptr, &m_show.sequencer);
         ImGui::MenuItem("Sound", nullptr, &m_show.sound);
+        ImGui::MenuItem("Rig Graph", nullptr, &m_show.rig_graph);
         ImGui::MenuItem("State Tree", nullptr, &m_show.state_tree);
         ImGui::MenuItem("Particle Effect", nullptr, &m_show.particle_effect);
         ImGui::MenuItem("Build", nullptr, &m_show.build);
