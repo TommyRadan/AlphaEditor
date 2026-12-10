@@ -50,8 +50,8 @@ namespace editor
         // A dragged key or the scrubbed playhead lands on a multiple of this, in seconds, unless Alt is held.
         constexpr float k_snap = 0.05f;
 
-        constexpr std::array<kind, 6> k_kinds{
-            kind::transform, kind::camera, kind::active, kind::animation, kind::audio, kind::event};
+        constexpr std::array<kind, 7> k_kinds{
+            kind::transform, kind::camera, kind::active, kind::animation, kind::audio, kind::event, kind::dialogue};
 
         template<std::size_t N>
         void fill(std::array<char, N>& field, const std::string& value)
@@ -81,6 +81,8 @@ namespace editor
                 return IM_COL32(110, 210, 210, 255);
             case kind::event:
                 return IM_COL32(235, 120, 100, 255);
+            case kind::dialogue:
+                return IM_COL32(240, 150, 190, 255);
             }
             return IM_COL32(200, 200, 200, 255);
         }
@@ -96,6 +98,8 @@ namespace editor
                 return key.value("clip", std::string{});
             case kind::event:
                 return key.value("event", std::string{});
+            case kind::dialogue:
+                return key.value("line", std::string{});
             case kind::active:
                 return key.value("active", true) ? "on" : "off";
             case kind::transform:
@@ -892,7 +896,7 @@ namespace editor
             if (selection.key.has_value())
             {
                 const json& key = *document.key(*selection.track, *selection.key);
-                for (const char* field : {"camera", "clip", "event"})
+                for (const char* field : {"camera", "clip", "event", "line"})
                 {
                     if (key.contains(field) && key[field].is_string())
                     {
@@ -1012,8 +1016,12 @@ namespace editor
         case kind::camera:
         case kind::animation:
         case kind::event:
+        case kind::dialogue:
         {
-            const char* field = track_kind == kind::camera ? "camera" : track_kind == kind::event ? "event" : "clip";
+            const char* field = track_kind == kind::camera     ? "camera"
+                                : track_kind == kind::event    ? "event"
+                                : track_kind == kind::dialogue ? "line"
+                                                               : "clip";
             if (ImGui::InputText(field, state.name.data(), state.name.size()))
             {
                 document.set_key_field(track, current, field, std::string{state.name.data()});

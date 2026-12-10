@@ -177,7 +177,8 @@ TEST_CASE("sequence document: an error names its track, and a new key of each ki
     CHECK_FALSE(editor::diagnose_sequence_error("x: it is not JSON").track.has_value());
 
     document.reset();
-    for (const kind each : {kind::transform, kind::camera, kind::active, kind::animation, kind::audio, kind::event})
+    for (const kind each :
+         {kind::transform, kind::camera, kind::active, kind::animation, kind::audio, kind::event, kind::dialogue})
     {
         const std::size_t track = document.add_track(each, "node");
         REQUIRE(document.add_key(track, 0.5f).has_value());
