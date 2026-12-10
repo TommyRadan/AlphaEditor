@@ -37,6 +37,7 @@
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
+#include <editor/ai_debugger_view.hpp>
 #include <editor/asset_catalog.hpp>
 #include <editor/behavior_tree_view.hpp>
 #include <editor/build_plan.hpp>
@@ -678,6 +679,37 @@ namespace editor
      *        node's tree, or a tree asset opened from the Assets panel), the
      *        Add Key fields, and what the rehearsal last logged.
      */
+    struct ai_debugger_panel_state
+    {
+        // Whether the panel shows the engine's live recording, else the one read from a file.
+        bool live{true};
+        // In a live recording, whether the panel shows its last frame as it grows.
+        bool follow{true};
+        // The recording read from a file, the file, and the path typed in the panel's field.
+        std::optional<runtime::ai::ai_recording> loaded;
+        std::string file;
+        std::array<char, 256> path{};
+        // The agent and the frame shown, and the view of them this frame (empty without one).
+        std::uint32_t agent{0};
+        std::uint64_t frame{0};
+        std::optional<ai_frame_view> view;
+        // The tree assets the recorded agents ran, by reference, read once; null for one that cannot be read.
+        std::map<std::string, std::shared_ptr<const assets::behavior_tree>, std::less<>> trees;
+        // What the last open or save said.
+        std::string message;
+        // Brings the panel to the front the next time it is drawn.
+        bool focus{false};
+        // Frames the AI debugger rehearsal has counted, -1 when it is off; the frame the guard first saw the
+        // intruder on and how the game showed it then, the frames played since, the file it writes the recording
+        // to, and whether it is done.
+        int rehearsal_frame{-1};
+        std::optional<std::uint64_t> rehearsal_seen;
+        std::string rehearsal_live;
+        int rehearsal_wait{0};
+        std::string rehearsal_file;
+        bool rehearsal_done{false};
+    };
+
     struct behavior_tree_panel_state
     {
         // The tree asset shown in place of the selection's (a VFS path), and its view; empty to follow the
@@ -780,6 +812,7 @@ namespace editor
         bool assets{false};
         bool ui_designer{false};
         bool behavior_tree{false};
+        bool ai_debugger{false};
         bool material_graph{false};
         bool visual_script{false};
         bool sequencer{false};
@@ -1073,6 +1106,31 @@ namespace editor
         // tree, logging each change of its active path and blackboard, so a headless run shows the panel
         // following a tree as it runs.
         void rehearse_behavior_tree();
+
+        // -- AI Debugger panel (ai_debugger_panel.cpp) -----------------------
+
+        void draw_ai_debugger_window();
+        // A line per recorded agent with its changes and events along the frames kept, scrubbed by dragging.
+        void draw_ai_debugger_timeline(const runtime::ai::ai_recording& recording);
+        // Draws the shown frame's navigation path and recorded shapes in the viewport.
+        void draw_ai_debugger_shapes();
+        // The engine's AI recorder, or null (a build without one).
+        runtime::ai::ai_recorder* ai_recorder() const;
+        // The recording the panel shows: the live one or the one read from a file; null for none.
+        const runtime::ai::ai_recording* ai_debugger_recording() const;
+        // The tree asset @p reference names, read once; null when it names none or cannot be read.
+        const assets::behavior_tree* ai_debugger_tree(const std::string& reference);
+        // The view of @p agent of @p recording on @p frame, its tree read from the asset it ran.
+        std::optional<ai_frame_view>
+        ai_debugger_view_of(const runtime::ai::ai_recording& recording, std::uint32_t agent, std::uint64_t frame);
+        // Reads the recording file @p path and shows it; false, with the reason in the panel's message, when it
+        // cannot.
+        bool open_ai_recording(const std::string& path);
+        // With ALPHAENGINE_EDITOR_AI_DEBUGGER_REHEARSAL set (to a file, or empty), presses Play on a fixed frame,
+        // logs the guard's active path and blackboard mode on the frame it first sees the intruder, and a while
+        // later scrubs the live recording back to that frame, and the recording written to the file and read
+        // again, logging what each shows there and an error where it differs from what the game showed.
+        void rehearse_ai_debugger();
 
         // -- Lighting panel (lighting_panel.cpp) -----------------------------
 
@@ -1423,6 +1481,7 @@ namespace editor
         std::vector<uint64_t> m_shown_textures;
         ui_designer_state m_ui_designer;
         behavior_tree_panel_state m_behavior_tree;
+        ai_debugger_panel_state m_ai_debugger;
         lighting_panel_state m_lighting;
         terrain_panel_state m_terrain;
         material_graph_state m_material_graph;
