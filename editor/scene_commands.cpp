@@ -70,7 +70,7 @@ namespace editor
         class pose_command final : public command
         {
         public:
-            pose_command(runtime::node& target, const core::math::trs& before, const core::math::trs& after)
+            pose_command(runtime::node& target, const node_pose& before, const node_pose& after)
                 : m_target{target.handle()}, m_name{name_of(target)}, m_before{before}, m_after{after}
             {
             }
@@ -91,7 +91,7 @@ namespace editor
             }
 
         private:
-            bool place(const core::math::trs& pose)
+            bool place(const node_pose& pose)
             {
                 runtime::node* target = m_target.get();
                 if (target == nullptr)
@@ -104,8 +104,8 @@ namespace editor
 
             runtime::node_handle m_target;
             std::string m_name;
-            core::math::trs m_before;
-            core::math::trs m_after;
+            node_pose m_before;
+            node_pose m_after;
         };
 
         class property_command final : public command
@@ -366,24 +366,23 @@ namespace editor
                            });
     }
 
-    core::math::trs pose_of(const runtime::node& target)
+    node_pose pose_of(const runtime::node& target)
     {
-        core::math::trs pose;
-        pose.translation = target.transform.get_position();
+        node_pose pose;
+        pose.position = target.transform.get_position();
         pose.rotation = target.transform.get_quaternion();
         pose.scale = target.transform.get_scale();
         return pose;
     }
 
-    void set_pose(runtime::node& target, const core::math::trs& pose)
+    void set_pose(runtime::node& target, const node_pose& pose)
     {
-        target.transform.set_position(pose.translation);
+        target.transform.set_position(pose.position);
         target.transform.set_quaternion_exact(pose.rotation);
         target.transform.set_scale(pose.scale);
     }
 
-    std::unique_ptr<command>
-    make_pose_command(runtime::node& target, const core::math::trs& before, const core::math::trs& after)
+    std::unique_ptr<command> make_pose_command(runtime::node& target, const node_pose& before, const node_pose& after)
     {
         return std::make_unique<pose_command>(target, before, after);
     }

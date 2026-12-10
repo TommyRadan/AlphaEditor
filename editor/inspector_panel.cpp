@@ -60,8 +60,11 @@ namespace editor
         bool draw_transform_section(core::transform& transform)
         {
             bool changed = false;
-            core::math::vec3 position = transform.get_position();
-            if (ImGui::DragFloat3("Position", position.data(), 0.05f))
+            // In doubles, as the transform holds it, so a node far from the
+            // origin shows and takes its position to the tenth of a millimetre.
+            core::math::dvec3 position = transform.get_position();
+            if (ImGui::DragScalarN(
+                    "Position", ImGuiDataType_Double, position.data(), 3, 0.05f, nullptr, nullptr, "%.4f"))
             {
                 transform.set_position(position);
                 changed = true;
@@ -279,6 +282,13 @@ namespace editor
                 if (auto* points = std::get_if<std::vector<core::math::vec3>>(&value))
                 {
                     ImGui::LabelText(label, "%zu points", points->size());
+                }
+                break;
+            case field_kind::dvec3:
+                if (auto* vector = std::get_if<core::math::dvec3>(&value))
+                {
+                    changed = ImGui::DragScalarN(
+                        label, ImGuiDataType_Double, vector->data(), 3, 0.01f, nullptr, nullptr, "%.4f");
                 }
                 break;
             case field_kind::handle:
@@ -550,7 +560,7 @@ namespace editor
                 }
 
                 ImGui::SeparatorText("Transform");
-                const core::math::trs before = pose_of(node);
+                const node_pose before = pose_of(node);
                 if (draw_transform_section(node.transform))
                 {
                     note_pose_edit(node, before);
