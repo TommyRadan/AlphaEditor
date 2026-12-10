@@ -153,6 +153,10 @@ namespace editor
     void editor_layer::draw_debug_visuals()
     {
         rendering_engine::render_world& world = m_engine->renderer->world();
+        // The proxies are placed relative to the render origin; the
+        // debug-draw functions take world positions.
+        const math::vec3 origin{world.render_origin()};
+        const math::mat4 render_to_world = math::translate(-origin);
 
         if (m_visuals.axes)
         {
@@ -168,21 +172,23 @@ namespace editor
         {
             for (const rendering_engine::light_proxy_handle handle : world.enabled_lights())
             {
-                const rendering_engine::light_proxy* light = world.light(handle);
-                if (light == nullptr)
+                const rendering_engine::light_proxy* proxy = world.light(handle);
+                if (proxy == nullptr)
                 {
                     continue;
                 }
-                switch (light->type)
+                rendering_engine::light_proxy light = *proxy;
+                light.position += origin;
+                switch (light.type)
                 {
                 case rendering_engine::light_type::directional:
-                    draw_directional_light(world, *light);
+                    draw_directional_light(world, light);
                     break;
                 case rendering_engine::light_type::point:
-                    draw_point_light(world, *light);
+                    draw_point_light(world, light);
                     break;
                 case rendering_engine::light_type::spot:
-                    draw_spot_light(world, *light);
+                    draw_spot_light(world, light);
                     break;
                 default:
                     break;
@@ -201,7 +207,7 @@ namespace editor
                 {
                     continue;
                 }
-                debug_draw::frustum(world, camera.projection * camera.view, camera_color);
+                debug_draw::frustum(world, camera.projection * camera.view * render_to_world, camera_color);
             }
         }
         draw_irradiance_volumes();
@@ -223,7 +229,9 @@ namespace editor
             return;
         }
 
-        const math::mat4 view_projection = camera->projection * camera->view;
+        // The labels are in world space and the camera in render space.
+        const math::mat4 view_projection =
+            camera->projection * camera->view * math::translate(-math::vec3{world.render_origin()});
         const screen_rect rect = main_scene_rect(camera->viewport);
         ImDrawList* draw_list = ImGui::GetForegroundDrawList();
         for (const rendering_engine::debug_draw::text_label& label : labels)

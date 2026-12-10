@@ -293,7 +293,7 @@ namespace editor
                 {
                     continue;
                 }
-                state.saved.push_back({target->handle(), target->transform.get_trs(), target->is_active()});
+                state.saved.push_back({target->handle(), pose_of(*target), target->is_active()});
             }
             state.camera = runtime::pose_sequence(*anchor, *state.parsed, state.time);
             state.posed_revision = state.document.revision();
@@ -319,7 +319,7 @@ namespace editor
         {
             if (runtime::node* node = saved.node.get(); node != nullptr)
             {
-                node->transform.set_trs(saved.pose);
+                set_pose(*node, saved.pose);
                 if (node->is_active() != saved.active)
                 {
                     node->set_active(saved.active);
@@ -344,6 +344,7 @@ namespace editor
         const std::optional<std::size_t> found = document.transform_track_of(node->name().view());
         const std::size_t track = found.has_value() ? *found : document.add_track(kind::transform, node->name().view());
         const core::math::trs pose = node->transform.get_trs();
+        const node_pose before = pose_of(*node);
         document.set_transform_key(track, state.time, pose.translation, pose.rotation, pose.scale);
         document.settle();
         // The node is remembered as it was before it was keyed, unless the preview posed it already.
@@ -351,7 +352,7 @@ namespace editor
                          state.saved.end(),
                          [node](const sequencer_state::saved_pose& saved) { return saved.node.get() == node; }))
         {
-            state.saved.push_back({node->handle(), pose, node->is_active()});
+            state.saved.push_back({node->handle(), before, node->is_active()});
         }
         state.message =
             "keyed '" + std::string{node->name().view()} + "' at " + std::to_string(state.time).substr(0, 4) + " s";
@@ -1162,7 +1163,7 @@ namespace editor
                 fail("lost the trophy or the spotlight while scrubbing");
                 return;
             }
-            const float rise = trophy->transform.get_position().z - saved->pose.translation.z;
+            const auto rise = static_cast<float>(trophy->transform.get_position().z - saved->pose.position.z);
             LOG_INF("editor: sequencer rehearsal: scrubbed to %.2f s: the trophy %.2f m up, the spotlight %s, "
                     "camera %s",
                     static_cast<double>(state.time),
@@ -1186,7 +1187,7 @@ namespace editor
                 std::find_if(state.saved.begin(),
                              state.saved.end(),
                              [trophy](const sequencer_state::saved_pose& entry) { return entry.node.get() == trophy; });
-            const float start = saved != state.saved.end() ? saved->pose.translation.z : 0.0f;
+            const double start = saved != state.saved.end() ? saved->pose.position.z : 0.0;
             end_sequence_preview();
             if (trophy == nullptr || light == nullptr || light->is_active() ||
                 std::abs(trophy->transform.get_position().z - start) > 0.001f)

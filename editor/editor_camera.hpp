@@ -15,7 +15,8 @@
 
 #pragma once
 
-#include <core/math/mat4.hpp>
+#include <core/math/dmat4.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/quat.hpp>
 #include <core/math/vec2.hpp>
 #include <core/math/vec3.hpp>
@@ -52,7 +53,9 @@ namespace editor
         /** @brief Furthest the pitch goes either way, in radians (just short of a quarter turn). */
         static constexpr float max_pitch = 1.55f;
 
-        core::math::vec3 position{0.0f, 0.0f, 0.0f};
+        // In doubles, as a node's position is, so the camera flies as
+        // smoothly 100 km out as at the origin.
+        core::math::dvec3 position{0.0, 0.0, 0.0};
         float yaw{0.0f};
         float pitch{0.0f};
         // World units per second.
@@ -67,7 +70,7 @@ namespace editor
          *        looking the way it looks: the translation, and the yaw and
          *        pitch of its forward (+X) axis. Roll is dropped.
          */
-        static fly_camera from_world(const core::math::mat4& world) noexcept;
+        static fly_camera from_world(const core::math::dmat4& world) noexcept;
 
         /** @brief Unit direction the camera looks along. */
         core::math::vec3 forward() const noexcept;

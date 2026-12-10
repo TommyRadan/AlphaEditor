@@ -112,9 +112,9 @@ TEST_CASE("scene files: a move undone and redone, saved and reloaded, persists")
     REQUIRE(editor::save_scene_as(*fixture.level, path));
 
     editor::command_stack history;
-    const core::math::trs before = editor::pose_of(crate);
-    core::math::trs after = before;
-    after.translation = core::math::vec3{5.0f, 0.0f, 0.0f};
+    const editor::node_pose before = editor::pose_of(crate);
+    editor::node_pose after = before;
+    after.position = core::math::dvec3{5.0, 0.0, 0.0};
     editor::set_pose(crate, after);
     history.record(editor::make_pose_command(crate, before, after));
     history.mark_saved();
@@ -130,7 +130,7 @@ TEST_CASE("scene files: a move undone and redone, saved and reloaded, persists")
     REQUIRE(reloaded != nullptr);
     runtime::node* moved = first_named(*reloaded, "crate");
     REQUIRE(moved != nullptr);
-    CHECK(moved->transform.get_position() == after.translation);
+    CHECK(moved->transform.get_position() == after.position);
 }
 
 TEST_CASE("scene files: a new scene replaces the project scenes and saves under scenes/ by its name")
