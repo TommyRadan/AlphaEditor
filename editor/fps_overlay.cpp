@@ -75,6 +75,7 @@ namespace editor
         ImGui::MenuItem("Assets", nullptr, &m_show.assets);
         ImGui::MenuItem("UI Designer", nullptr, &m_show.ui_designer);
         ImGui::MenuItem("Behaviour Tree", nullptr, &m_show.behavior_tree);
+        ImGui::MenuItem("AI Debugger", nullptr, &m_show.ai_debugger);
         ImGui::MenuItem("Material Graph", nullptr, &m_show.material_graph);
         ImGui::MenuItem("Visual Script", nullptr, &m_show.visual_script);
         ImGui::MenuItem("Sequencer", nullptr, &m_show.sequencer);
