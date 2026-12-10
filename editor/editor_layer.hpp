@@ -59,6 +59,7 @@
 #include <editor/ui_inspector.hpp>
 #include <editor/ui_preview.hpp>
 #include <editor/ui_style_editing.hpp>
+#include <editor/ui_view_models.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -303,6 +304,13 @@ namespace editor
         // (empty: each widget's own text).
         std::vector<ui_preview> previews{preview_presets()[0]};
         std::string preview_locale;
+        // The registered object type the bindings' paths are picked from while no live instance is bound to a
+        // model, and a sample of it, made for the type it names.
+        std::string view_model_type;
+        std::optional<sample_model> sample;
+        std::string sample_type;
+        // The document's file as the UI binding rehearsal found it, put back once it has saved over it.
+        std::string rehearsal_original;
         // Whether the canvas outlines groups and labels' boxes.
         bool show_boxes{true};
         // A drag of the selected widget on the canvas: where it started, in screen points, and the widget's position
@@ -1279,6 +1287,11 @@ namespace editor
         void draw_ui_designer_canvas();
         // The previews' screens (each a size, a scale and a safe area) and the locale their text is shown in.
         void draw_ui_designer_previews();
+        // What a save of the designer's document says: the file, and the live instances that took it in place.
+        std::string saved_ui_document();
+        // The view model the bindings' paths are picked from and checked against, and in @p source whose it is: a
+        // live instance's while the game runs the document, else a sample of the type chosen; null for none.
+        const runtime::ui_view_model* ui_designer_view_model(std::string& source);
         void draw_ui_designer_inspector();
         void draw_ui_designer_bindings();
         // The selected widget's kind's own fields (a value and range, a caption, a placeholder, items, an image)
@@ -1302,6 +1315,9 @@ namespace editor
         // The UI style rehearsal's third part, on the frames after the inspector's: three previews side by side, the
         // card kept to a phone's safe area and a label's text shown in Arabic, checked and undone.
         void rehearse_ui_previews(int step);
+        // Its fourth part: presses Play, lists the running game's view model and checks the document's bindings
+        // against it, saves an edit and checks that the live instances took it in place, then puts the file back.
+        void rehearse_ui_bindings(int step);
 
         // -- Visual Script panel (visual_script_panel.cpp) ------------------
 

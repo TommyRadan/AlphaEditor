@@ -70,6 +70,14 @@ namespace editor
     /** @brief The layout properties the inspector offers, containers' first. */
     std::span<const layout_property> layout_properties();
 
+    /**
+     * @brief The declarations that name the shape a shape widget (or a
+     *        panel) draws in place of its box: the shape, a line's or
+     *        polygon's points, an arc's start, sweep and value, and an open
+     *        stroke's caps.
+     */
+    std::span<const layout_property> shape_properties();
+
     /** @brief The value of the declaration @p property among @p entry's own; nothing when it sets none. */
     std::optional<std::string> inline_value(const rendering_engine::ui::widget& entry, std::string_view property);
 
