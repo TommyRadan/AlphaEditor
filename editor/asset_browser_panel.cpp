@@ -384,6 +384,10 @@ namespace editor
         {
             open_sequence(entry.path);
         }
+        if (entry.importer == "state_tree" && ImGui::MenuItem("Open in the State Tree panel"))
+        {
+            open_state_tree(entry.path);
+        }
         if (entry.importer == "particle_effect" && ImGui::MenuItem("Open in the Particle Effect panel"))
         {
             open_particle_effect(entry.path);
@@ -458,6 +462,10 @@ namespace editor
                 else if (entry.importer == "sequence")
                 {
                     open_sequence(entry.path);
+                }
+                else if (entry.importer == "state_tree")
+                {
+                    open_state_tree(entry.path);
                 }
                 else if (entry.importer == "particle_effect")
                 {

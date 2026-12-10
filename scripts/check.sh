@@ -8,8 +8,8 @@
 # the headless smoke runs of the editor on lavapipe with validation and
 # with synchronization validation, in edit mode, in play mode, in its
 # Derived Data panel, in its Assets panel, in its Material Graph panel,
-# in its Sequencer and in its Particle Effect panel, and of
-# the game with the editor's debug overlay.
+# in its Sequencer, in its State Tree panel and in its Particle Effect
+# panel, and of the game with the editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/main (committed, staged,
@@ -326,6 +326,16 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "sequencer rehearsal: the sequence played to its end in the game" \
         "$log_dir/smoke-editor-sequencer.log"; then
         record "smoke editor sequencer played" FAIL "the authored sequence did not play to its end in the game"
+    fi
+    # The State Tree panel: the editor authors a three-state tree from an empty one on AlphaSamples' sentry project,
+    # undoes and redoes each edit, saves it, gives it to a node of its own and plays the game, and the panel has to
+    # show the active state change through each state; with synchronization validation.
+    state_tree_file="$(mktemp -d)/rehearsal.statetree.json"
+    smoke "smoke editor state tree" "$log_dir/smoke-editor-state-tree.log" 500 sentry -- \
+        "$sync_validation" ALPHAENGINE_EDITOR_STATE_TREE_REHEARSAL="$state_tree_file"
+    if ! grep -q "state tree rehearsal: the panel showed the active state change" \
+        "$log_dir/smoke-editor-state-tree.log"; then
+        record "smoke editor state tree live" FAIL "the panel did not show the played tree's active state change"
     fi
     # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects from an empty one through
     # the panel's edits, saves it, checks that it reads back as the content's and plays it in the preview; with

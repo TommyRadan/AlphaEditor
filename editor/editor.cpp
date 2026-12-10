@@ -183,6 +183,10 @@ namespace editor
                 m_sequencer.rehearsal_frame = 0;
                 m_show.sequencer = true;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_STATE_TREE_REHEARSAL").has_value())
+            {
+                m_state_tree.rehearsal_frame = 0;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_PARTICLE_REHEARSAL").has_value())
             {
                 m_particle_effect.rehearsal_frame = 0;
@@ -401,6 +405,7 @@ namespace editor
             rehearse_material_graph();
             rehearse_visual_script();
             rehearse_sequencer();
+            rehearse_state_tree();
             rehearse_particle_effect();
             rehearse_lighting();
             step_lighting_bake();
@@ -438,6 +443,7 @@ namespace editor
         draw_material_graph_window();
         draw_visual_script_window();
         draw_sequencer_window();
+        draw_state_tree_window();
         draw_particle_effect_window();
         draw_build_window();
         if (m_mode == editor_mode::standalone)
