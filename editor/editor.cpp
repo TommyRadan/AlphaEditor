@@ -161,6 +161,10 @@ namespace editor
             {
                 m_rebuild_rehearsal_frame = 0;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL").has_value())
+            {
+                m_derived_data.rehearsal_frame = 0;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_BEHAVIOR_TREE_REHEARSAL").has_value())
             {
                 m_behavior_tree.rehearsal_frame = 0;
@@ -393,6 +397,7 @@ namespace editor
             rehearse_new_project();
             rehearse_rebuild();
             rehearse_behavior_tree();
+            rehearse_derived_data();
             rehearse_material_graph();
             rehearse_visual_script();
             rehearse_sequencer();
@@ -423,6 +428,7 @@ namespace editor
         draw_timeline_window();
         draw_scene_window();
         draw_memory_window();
+        draw_derived_data_window();
         draw_settings_window();
         draw_post_window();
         draw_helpers_window();
