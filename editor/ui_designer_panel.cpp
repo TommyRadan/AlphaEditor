@@ -206,17 +206,16 @@ namespace editor
                     state.fields_valid = false;
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Add panel"))
+                if (ImGui::BeginMenu("Add"))
                 {
-                    design.add_widget(ui::widget_kind::panel);
-                }
-                if (ImGui::MenuItem("Add label"))
-                {
-                    design.add_widget(ui::widget_kind::label);
-                }
-                if (ImGui::MenuItem("Add group"))
-                {
-                    design.add_widget(ui::widget_kind::group);
+                    for (const ui::widget_kind kind : widget_palette())
+                    {
+                        if (ImGui::MenuItem(std::string{ui::kind_name(kind)}.c_str()))
+                        {
+                            design.add_widget(kind);
+                        }
+                    }
+                    ImGui::EndMenu();
                 }
                 if (ImGui::MenuItem("Duplicate", nullptr, false, design.selected() != nullptr))
                 {
@@ -411,17 +410,16 @@ namespace editor
             if (ImGui::BeginPopupContextItem("widget_menu"))
             {
                 design.select(path);
-                if (ImGui::MenuItem("Add panel"))
+                if (ImGui::BeginMenu("Add"))
                 {
-                    design.add_widget(ui::widget_kind::panel);
-                }
-                if (ImGui::MenuItem("Add label"))
-                {
-                    design.add_widget(ui::widget_kind::label);
-                }
-                if (ImGui::MenuItem("Add group"))
-                {
-                    design.add_widget(ui::widget_kind::group);
+                    for (const ui::widget_kind kind : widget_palette())
+                    {
+                        if (ImGui::MenuItem(std::string{ui::kind_name(kind)}.c_str()))
+                        {
+                            design.add_widget(kind);
+                        }
+                    }
+                    ImGui::EndMenu();
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Move up"))
@@ -684,15 +682,20 @@ namespace editor
             return;
         }
 
-        int kind = static_cast<int>(edited.kind);
-        const char* kinds[] = {"group", "panel", "label"};
-        if (ImGui::Combo("type", &kind, kinds, 3))
+        if (ImGui::BeginCombo("type", std::string{ui::kind_name(edited.kind)}.c_str()))
         {
-            edited.kind = static_cast<ui::widget_kind>(kind);
-            if (edited.kind == ui::widget_kind::label)
+            for (const ui::widget_kind kind : widget_palette())
             {
-                edited.rect.anchor_max = edited.rect.anchor_min;
+                if (ImGui::Selectable(std::string{ui::kind_name(kind)}.c_str(), kind == edited.kind))
+                {
+                    edited.kind = kind;
+                    if (edited.kind == ui::widget_kind::label)
+                    {
+                        edited.rect.anchor_max = edited.rect.anchor_min;
+                    }
+                }
             }
+            ImGui::EndCombo();
         }
 
         ImGui::SeparatorText("Rect");
@@ -796,6 +799,9 @@ namespace editor
             }
         }
 
+        draw_ui_designer_widget_fields(edited);
+        draw_ui_designer_layout(edited);
+
         ImGui::SeparatorText("Children");
         int direction = static_cast<int>(edited.layout.direction);
         const char* directions[] = {"placed by their own rects", "stacked vertically", "stacked horizontally"};
@@ -818,7 +824,10 @@ namespace editor
                    (!a.color || (a.color->r == b.color->r && a.color->g == b.color->g && a.color->b == b.color->b &&
                                  a.color->a == b.color->a)) &&
                    a.text == b.text && a.font == b.font && a.font_size == b.font_size && a.layout == b.layout &&
-                   a.clip_children == b.clip_children;
+                   a.clip_children == b.clip_children && a.text_key == b.text_key && a.value == b.value &&
+                   a.min == b.min && a.max == b.max && a.step == b.step && a.image == b.image && a.items == b.items &&
+                   a.tooltip == b.tooltip && a.placeholder == b.placeholder && a.max_length == b.max_length &&
+                   a.password == b.password && a.rich == b.rich && a.inline_style == b.inline_style;
         };
         if (!same(edited, *selected))
         {
@@ -1424,6 +1433,11 @@ namespace editor
             state.forced_states = ui::widget_state::hover;
             return;
         }
+        if (state.style_rehearsal_frame > 30)
+        {
+            rehearse_ui_inspector();
+            return;
+        }
         if (state.style_rehearsal_frame != 30)
         {
             return;
@@ -1473,7 +1487,290 @@ namespace editor
         }
         state.forced_states = 0;
         LOG_INF("editor: UI style rehearsal: a forced state's rule previewed and undone");
+    }
+
+    void editor_layer::rehearse_ui_inspector()
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        const int frame = state.style_rehearsal_frame;
+        const widget_path card{0};
+        const auto fail = [&state](const std::string& message)
+        {
+            LOG_ERR("editor: the UI inspector rehearsal %s", message.c_str());
+            state.style_rehearsal_frame = -1;
+        };
+        const std::span<const ui::widget_kind> palette = widget_palette();
+        constexpr int k_start = 40;
+        if (frame == k_start)
+        {
+            // One widget of every kind of the palette under the card, the first selected.
+            const std::size_t before = ui::widget_at(design.doc(), card)->children.size();
+            for (const ui::widget_kind kind : palette)
+            {
+                design.select(card);
+                design.add_widget(kind);
+            }
+            const std::size_t after = ui::widget_at(design.doc(), card)->children.size();
+            if (after != before + palette.size())
+            {
+                fail("did not add a widget of every kind");
+                return;
+            }
+            state.inspector_first_child = before;
+            design.select(widget_path{0, before});
+            return;
+        }
+        // Each frame the next one is selected, so the inspector draws every kind's fields.
+        const int index = frame - k_start;
+        if (index > 0 && index < static_cast<int>(palette.size()))
+        {
+            design.select(widget_path{0, state.inspector_first_child + static_cast<std::size_t>(index)});
+            return;
+        }
+        if (index != static_cast<int>(palette.size()) + 2)
+        {
+            return;
+        }
+        // The card laid out as a flex column, and a label given a text key shown in German.
+        std::string error;
+        ui::widget* edited = ui::widget_at(design.modify(), card);
+        if (!set_inline_value(*edited, "display", "flex", error) ||
+            !set_inline_value(*edited, "flex-direction", "column", error))
+        {
+            fail("could not lay the card out: " + error);
+            return;
+        }
+        design.settle();
+        const std::size_t label_index =
+            state.inspector_first_child +
+            static_cast<std::size_t>(std::find(palette.begin(), palette.end(), ui::widget_kind::label) -
+                                     palette.begin());
+        ui::widget* label = ui::widget_at(design.modify(), widget_path{0, label_index});
+        label->text_key = "localization.title";
+        design.settle();
+        if (m_context != nullptr)
+        {
+            state.tables = load_string_tables(m_context->asset_database());
+        }
+        const std::optional<std::string> german =
+            state.tables.has_value() ? text_for_key(*state.tables, "localization.title", "de") : std::nullopt;
+        const std::vector<ui::computed_style> styles = preview_styles(design.doc(), state.sheets, card, 0);
+        LOG_INF("editor: UI inspector rehearsal: %zu widget kinds added and inspected, the card laid out as a %s, "
+                "the label's text key reading '%s' in German",
+                palette.size(),
+                styles[0].display == ui::display_mode::flex ? "flex column" : "block",
+                german.value_or("(none)").c_str());
+        if (!german.has_value() || styles[0].display != ui::display_mode::flex)
+        {
+            fail("did not lay the card out as a flex container or find the text key's German text");
+            return;
+        }
+        // Undone, the document is as it was opened.
+        while (design.can_undo())
+        {
+            design.undo();
+        }
+        if (ui::widget_at(design.doc(), card)->children.size() != state.inspector_first_child)
+        {
+            fail("did not undo the widgets it added");
+            return;
+        }
+        LOG_INF("editor: UI inspector rehearsal: every edit undone");
         state.style_rehearsal_frame = -1;
+    }
+
+    void editor_layer::draw_ui_designer_widget_fields(ui::widget& edited)
+    {
+        ui_designer_state& state = m_ui_designer;
+        using kind = ui::widget_kind;
+        const kind type = edited.kind;
+        const auto optional_float = [](const char* label, std::optional<float>& value, float fallback)
+        {
+            bool set = value.has_value();
+            if (ImGui::Checkbox((std::string{"##has_"} + label).c_str(), &set))
+            {
+                value = set ? std::optional<float>{fallback} : std::nullopt;
+            }
+            ImGui::SameLine();
+            if (value.has_value())
+            {
+                ImGui::DragFloat(label, &*value, 0.01f);
+            }
+            else
+            {
+                ImGui::TextDisabled("%s (unset)", label);
+            }
+        };
+        const auto text_field = [](const char* label, std::string& value)
+        {
+            std::array<char, 256> buffer{};
+            fill(buffer, value);
+            if (ImGui::InputText(label, buffer.data(), buffer.size()))
+            {
+                value = buffer.data();
+            }
+        };
+        if (type == kind::group || type == kind::panel)
+        {
+            text_field("tooltip", edited.tooltip);
+            return;
+        }
+        ImGui::SeparatorText(std::string{ui::kind_name(type)}.c_str());
+        if (type == kind::button || type == kind::toggle || type == kind::text_field)
+        {
+            text_field(type == kind::text_field ? "text" : "caption", edited.text);
+        }
+        if (type == kind::toggle || type == kind::slider || type == kind::progress_bar || type == kind::dropdown ||
+            type == kind::dialog || type == kind::tab_view)
+        {
+            optional_float("value", edited.value, 0.0f);
+        }
+        if (type == kind::slider)
+        {
+            optional_float("min", edited.min, 0.0f);
+            optional_float("max", edited.max, 1.0f);
+            optional_float("step", edited.step, 0.0f);
+        }
+        if (type == kind::image)
+        {
+            text_field("image", edited.image);
+        }
+        if (type == kind::list_view)
+        {
+            int items = edited.items.value_or(0);
+            if (ImGui::InputInt("items", &items))
+            {
+                edited.items = std::max(items, 0);
+            }
+        }
+        if (type == kind::text_field)
+        {
+            text_field("placeholder", edited.placeholder);
+            int length = edited.max_length.value_or(0);
+            if (ImGui::InputInt("max length (0: none)", &length))
+            {
+                edited.max_length = length > 0 ? std::optional<int>{length} : std::nullopt;
+            }
+            ImGui::Checkbox("password", &edited.password);
+        }
+        if (type == kind::label)
+        {
+            ImGui::Checkbox("rich text", &edited.rich);
+            // The text key, and its text in the locale chosen, from the content's string tables.
+            text_field("text key", edited.text_key);
+            if (!edited.text_key.empty())
+            {
+                if (!state.tables.has_value() && m_context != nullptr)
+                {
+                    state.tables = load_string_tables(m_context->asset_database());
+                }
+                const std::vector<std::string> locales =
+                    state.tables.has_value() ? table_locales(*state.tables) : std::vector<std::string>{};
+                ImGui::SetNextItemWidth(90.0f);
+                if (ImGui::BeginCombo("locale", state.locale.c_str()))
+                {
+                    for (const std::string& locale : locales)
+                    {
+                        if (ImGui::Selectable(locale.c_str(), locale == state.locale))
+                        {
+                            state.locale = locale;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Reload tables"))
+                {
+                    state.tables.reset();
+                }
+                const std::optional<std::string> text = state.tables.has_value()
+                                                            ? text_for_key(*state.tables, edited.text_key, state.locale)
+                                                            : std::nullopt;
+                if (text.has_value())
+                {
+                    ImGui::TextWrapped("%s", text->c_str());
+                }
+                else
+                {
+                    ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.35f, 1.0f}, "no string table holds this key");
+                }
+            }
+        }
+        text_field("tooltip", edited.tooltip);
+    }
+
+    void editor_layer::draw_ui_designer_layout(ui::widget& edited)
+    {
+        ui_designer_state& state = m_ui_designer;
+        if (!ImGui::CollapsingHeader("Layout"))
+        {
+            return;
+        }
+        const std::optional<std::string> display = inline_value(edited, "display");
+        using scope = layout_property::scope;
+        std::string error;
+        bool item_heading = false;
+        for (const layout_property& property : layout_properties())
+        {
+            const bool shown = property.applies == scope::container || property.applies == scope::item ||
+                               (property.applies == scope::flex && display == std::optional<std::string>{"flex"}) ||
+                               (property.applies == scope::grid && display == std::optional<std::string>{"grid"});
+            if (!shown)
+            {
+                continue;
+            }
+            if (property.applies == scope::item && !item_heading)
+            {
+                ImGui::SeparatorText("In its parent's layout");
+                item_heading = true;
+            }
+            const std::string name{property.property};
+            ImGui::PushID(name.c_str());
+            const std::optional<std::string> current = inline_value(edited, property.property);
+            if (!property.choices.empty())
+            {
+                if (ImGui::BeginCombo(name.c_str(), current.value_or("(unset)").c_str()))
+                {
+                    if (ImGui::Selectable("(unset)", !current.has_value()))
+                    {
+                        clear_inline_value(edited, property.property);
+                    }
+                    for (const std::string_view choice : property.choices)
+                    {
+                        if (ImGui::Selectable(std::string{choice}.c_str(),
+                                              current == std::optional<std::string>{choice}) &&
+                            !set_inline_value(edited, property.property, choice, error))
+                        {
+                            state.style_message = error;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            else
+            {
+                std::array<char, 128> typed{};
+                fill(typed, current.value_or(""));
+                if (ImGui::InputTextWithHint(
+                        name.c_str(), "(unset)", typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+                {
+                    if (typed[0] == '\0')
+                    {
+                        clear_inline_value(edited, property.property);
+                    }
+                    else if (!set_inline_value(edited, property.property, typed.data(), error))
+                    {
+                        state.style_message = error;
+                    }
+                }
+            }
+            ImGui::PopID();
+        }
+        if (!state.style_message.empty())
+        {
+            ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.35f, 1.0f}, "%s", state.style_message.c_str());
+        }
     }
 } // namespace editor
 

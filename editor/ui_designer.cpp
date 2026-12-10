@@ -13,6 +13,7 @@
 
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <editor/ui_inspector.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 
 namespace editor
@@ -231,14 +232,7 @@ namespace editor
 
     void ui_designer::add_widget(ui::widget_kind kind)
     {
-        ui::widget entry;
-        entry.kind = kind;
-        entry.name = unique_name(ui::kind_name(kind));
-        if (kind == ui::widget_kind::label)
-        {
-            entry.text = "Label";
-            entry.rect.size = math::vec2{100.0f, 24.0f};
-        }
+        ui::widget entry = make_widget(kind, unique_name(ui::kind_name(kind)));
 
         const widget_path parent = m_selection;
         ui::document& doc = modify();

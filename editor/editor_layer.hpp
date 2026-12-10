@@ -55,6 +55,7 @@
 #include <editor/state_tree_document.hpp>
 #include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
+#include <editor/ui_inspector.hpp>
 #include <editor/ui_style_editing.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
@@ -332,6 +333,12 @@ namespace editor
         std::string style_message;
         // Frames the UI style rehearsal has counted, -1 when it is off.
         int style_rehearsal_frame{-1};
+        // The content's string tables, read when a text key is first shown (and on Reload), and the locale the
+        // inspector shows a label's text key in.
+        std::optional<string_tables> tables;
+        std::string locale{"en"};
+        // Where the inspector rehearsal's widgets start among the card's children.
+        std::size_t inspector_first_child{0};
         // What the last file operation did, or why it failed.
         std::string message;
     };
@@ -1219,6 +1226,10 @@ namespace editor
         void draw_ui_designer_canvas();
         void draw_ui_designer_inspector();
         void draw_ui_designer_bindings();
+        // The selected widget's kind's own fields (a value and range, a caption, a placeholder, items, an image)
+        // and a label's text key with its text in a chosen locale; and its layout properties, its own declarations.
+        void draw_ui_designer_widget_fields(rendering_engine::ui::widget& edited);
+        void draw_ui_designer_layout(rendering_engine::ui::widget& edited);
         void draw_ui_designer_styles();
         // The document's stylesheets, its own rules and variables, and the selection's computed style with its
         // origins and the states forced on it.
@@ -1230,6 +1241,9 @@ namespace editor
         // card, checks where its computed style comes from, adds a rule for the forced state and undoes it, checking
         // the preview each time.
         void rehearse_ui_styles();
+        // Then adds a widget of every kind under the card and selects each in turn, lays the card out as a flex
+        // column and gives a label a text key, checking its German text, and undoes it all.
+        void rehearse_ui_inspector();
 
         // -- Visual Script panel (visual_script_panel.cpp) ------------------
 
