@@ -78,6 +78,7 @@ namespace editor
         ImGui::MenuItem("Material Graph", nullptr, &m_show.material_graph);
         ImGui::MenuItem("Visual Script", nullptr, &m_show.visual_script);
         ImGui::MenuItem("Sequencer", nullptr, &m_show.sequencer);
+        ImGui::MenuItem("State Tree", nullptr, &m_show.state_tree);
         ImGui::MenuItem("Particle Effect", nullptr, &m_show.particle_effect);
         ImGui::MenuItem("Build", nullptr, &m_show.build);
         if (m_mode == editor_mode::standalone)

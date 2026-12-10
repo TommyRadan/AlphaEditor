@@ -550,6 +550,21 @@ jobs:
           grep -q "sequencer rehearsal: the sequence played to its end in the game" smoke-editor-sequencer.log
           test -s "${sequence}"
 
+      # The State Tree panel: the editor authors a three-state tree from an empty one on AlphaSamples' sentry
+      # project, undoes and redoes each edit, saves it, gives it to a node of its own and plays the game, and the
+      # panel has to show the active state change through each of its states.
+      - name: Smoke run (editor, state tree)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          tree="$(mktemp -d)/rehearsal.statetree.json"
+          ALPHAENGINE_EDITOR_STATE_TREE_REHEARSAL="${tree}" VK_LAYER_ENABLES=${SYNC_VALIDATION} \
+            xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/sentry \
+            --width 640 --height 360 --frames 500 --frame-time 0.0166667 --fail-on-error \
+            2>&1 | tee smoke-editor-state-tree.log
+          grep -q "state tree rehearsal: the panel showed the active state change" smoke-editor-state-tree.log
+          test -s "${tree}"
+
       # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects (the campfire and the
       # spark burst) from an empty one through the panel's edits, saves it, checks that it reads back as the
       # content's and plays it in the preview.

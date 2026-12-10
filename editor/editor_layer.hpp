@@ -49,6 +49,7 @@
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/sequence_document.hpp>
+#include <editor/state_tree_document.hpp>
 #include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
 #include <editor/viewport_mapping.hpp>
@@ -481,6 +482,39 @@ namespace editor
     };
 
     /**
+     * @brief The State Tree panel: the tree it edits, the parser's verdict,
+     *        the node it follows and what it reads of that node's running
+     *        tree, and what the rehearsal has done.
+     */
+    struct state_tree_panel_state
+    {
+        state_tree_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The parser's verdict on the revision checked last.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        state_tree_diagnostic diagnostic;
+        bool parses{false};
+        // Follows the node selected in the Hierarchy that carries a state tree: opens its tree (in edit mode) and
+        // shows its live state (while the game plays).
+        bool follow{true};
+        runtime::node_handle node;
+        // The followed node's tree reference the panel opened last, so it is opened once per selection.
+        std::string opened_reference;
+        // What the panel read of the followed node's running tree this frame; none without one.
+        std::optional<state_tree_live> live;
+        std::string live_path;
+        // Frames the state tree rehearsal has counted, -1 when it is off; its stage, and the active leaf states the
+        // panel showed, in the order it showed them.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        int rehearsal_stage_frame{0};
+        std::vector<std::string> rehearsal_seen;
+        // What the last file operation did, or why it failed.
+        std::string message;
+    };
+
+    /**
      * @brief The Particle Effect panel: the effect it edits, the parser's
      *        verdict, the live preview of the effect (a stage far below the
      *        scene: the effect's node, a ground, a light and a camera that
@@ -718,6 +752,7 @@ namespace editor
         bool material_graph{false};
         bool visual_script{false};
         bool sequencer{false};
+        bool state_tree{false};
         bool particle_effect{false};
         bool build{false};
         bool projects{false};
@@ -1089,6 +1124,25 @@ namespace editor
         // them up, failing the run when its graph ran none of them, for the headless runs.
         void rehearse_visual_script();
 
+        // -- State Tree panel (state_tree_panel.cpp) -------------------------
+
+        void draw_state_tree_window();
+        // Opens the state tree @p path (a VFS path) in the panel and shows it.
+        void open_state_tree(const std::string& path);
+        void draw_state_tree_toolbar();
+        void draw_state_tree_states();
+        void draw_state_tree_inspector();
+        void draw_state_tree_tree_settings();
+        void draw_state_tree_live();
+        // Parses the tree when it changed since the last check.
+        void check_state_tree();
+        // Follows the selected node's state tree: its file opened in edit mode, its instance read while playing.
+        void follow_state_tree();
+        // With ALPHAENGINE_EDITOR_STATE_TREE_REHEARSAL set to a file: authors a three-state tree from an empty one,
+        // undoes and redoes each edit, saves it to the file, gives it to a node of its own in the active scene and
+        // plays it, failing the run unless the panel shows the active state change through each of its states.
+        void rehearse_state_tree();
+
         // -- Sequencer panel (sequencer_panel.cpp) ---------------------------
 
         void draw_sequencer_window();
@@ -1365,6 +1419,7 @@ namespace editor
         gizmo_state m_gizmo;
         console_state m_console;
         derived_data_state m_derived_data;
+        state_tree_panel_state m_state_tree;
         inspector_state m_inspector;
         profiler_state m_profiler;
         timeline_state m_timeline;
