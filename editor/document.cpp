@@ -53,6 +53,11 @@ namespace editor
         {
             LOG_INF("editor: saved %s", core::os::path_to_utf8(path).c_str());
         }
+        // A world edited as one whose objects were just saved streams them from its cells: partition it again.
+        if (m_engine->asset_database != nullptr)
+        {
+            partition_worlds_of(*m_engine->asset_database, report.saved);
+        }
         if (report.saved.empty() && report.failed == 0)
         {
             LOG_WRN("editor: nothing to save: the project's content is built in code, in the persistent scene");
@@ -322,6 +327,10 @@ namespace editor
                 if (save_scene_as(active, path))
                 {
                     LOG_INF("editor: saved %s", m_document.save_as_path.data());
+                    if (m_engine->asset_database != nullptr)
+                    {
+                        partition_worlds_of(*m_engine->asset_database, {path});
+                    }
                     if (project_scenes(*m_engine->scenes, m_scene_view.scene).size() == 1)
                     {
                         m_edits.history.mark_saved();
