@@ -28,6 +28,9 @@ target_sources(alpha_editor PRIVATE
     command_stack.hpp
     console_panel.cpp
     debug_visuals.cpp
+    derived_data_panel.cpp
+    derived_data_stats.cpp
+    derived_data_stats.hpp
     document.cpp
     editor.cpp
     editor.hpp

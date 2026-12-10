@@ -7,8 +7,8 @@
 # compiler warnings as errors), clang-tidy, the editor's unit tests, and
 # the headless smoke runs of the editor on lavapipe with validation and
 # with synchronization validation, in edit mode, in play mode, in its
-# Assets panel, in its Material Graph panel, in its Sequencer and in its
-# Particle Effect panel, and of
+# Derived Data panel, in its Assets panel, in its Material Graph panel,
+# in its Sequencer and in its Particle Effect panel, and of
 # the game with the editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
@@ -287,6 +287,13 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
     smoke "smoke editor play crate" "$log_dir/smoke-editor-play-crate.log" "$project_frames" crate -- \
         ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1
+    # The Derived Data panel: the editor shows it on crate and logs the derived data cache's lookups and its local
+    # store's size, failing the run when the project's loads made no lookup.
+    smoke "smoke editor derived data" "$log_dir/smoke-editor-derived-data.log" "$project_frames" crate -- \
+        ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL=1
+    if ! grep -q "derived data rehearsal: local store" "$log_dir/smoke-editor-derived-data.log"; then
+        record "smoke editor derived data shown" FAIL "the rehearsal did not log the panel's counts"
+    fi
     # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
     # model in the scene and undoes it, with synchronization validation.
     smoke "smoke editor assets" "$log_dir/smoke-editor-assets.log" "$project_frames" -- \

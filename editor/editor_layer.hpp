@@ -40,6 +40,7 @@
 #include <editor/behavior_tree_view.hpp>
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
+#include <editor/derived_data_stats.hpp>
 #include <editor/editor_camera.hpp>
 #include <editor/lighting_bake_settings.hpp>
 #include <editor/material_graph_document.hpp>
@@ -525,6 +526,19 @@ namespace editor
         std::string message;
     };
 
+    /** @brief The Derived Data panel: the counts its Reset read, the local store's size and when it was measured. */
+    struct derived_data_state
+    {
+        derived_data_counts baseline;
+        // Empty until measured, and again whenever the panel closes, so it is measured as the panel opens.
+        std::optional<std::uint64_t> local_bytes;
+        std::chrono::steady_clock::time_point measured_at;
+        // What the last Trim did.
+        std::string last_trim;
+        // The frame of ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL, or -1 without it.
+        int rehearsal_frame{-1};
+    };
+
     /** @brief The Projects window: the recent projects, the Open and New fields, and its last message. */
     struct projects_window_state
     {
@@ -697,6 +711,7 @@ namespace editor
         bool hierarchy{true};
         bool inspector{true};
         bool memory{true};
+        bool derived_data{false};
         bool assets{false};
         bool ui_designer{false};
         bool behavior_tree{false};
@@ -1253,6 +1268,12 @@ namespace editor
         // memory_panel.cpp
         void draw_memory_window();
 
+        // derived_data_panel.cpp
+        void draw_derived_data_window();
+        // With ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL set: shows the panel, then logs what it shows and fails the
+        // run when there is no cache or the project's loads made no lookup.
+        void rehearse_derived_data();
+
         // settings_panel.cpp
         void draw_settings_window();
 
@@ -1343,6 +1364,7 @@ namespace editor
 
         gizmo_state m_gizmo;
         console_state m_console;
+        derived_data_state m_derived_data;
         inspector_state m_inspector;
         profiler_state m_profiler;
         timeline_state m_timeline;

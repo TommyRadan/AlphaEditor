@@ -15,6 +15,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/behavior_tree_view_tests.cpp
     editor/build_plan_tests.cpp
     editor/command_stack_tests.cpp
+    editor/derived_data_stats_tests.cpp
     editor/editor_camera_tests.cpp
     editor/import_settings_tests.cpp
     editor/lighting_bake_settings_tests.cpp
