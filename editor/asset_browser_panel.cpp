@@ -384,6 +384,10 @@ namespace editor
         {
             open_sequence(entry.path);
         }
+        if (entry.importer == "sound" && ImGui::MenuItem("Open in the Sound panel"))
+        {
+            open_sound(entry.path);
+        }
         if (entry.importer == "state_tree" && ImGui::MenuItem("Open in the State Tree panel"))
         {
             open_state_tree(entry.path);
@@ -462,6 +466,10 @@ namespace editor
                 else if (entry.importer == "sequence")
                 {
                     open_sequence(entry.path);
+                }
+                else if (entry.importer == "sound")
+                {
+                    open_sound(entry.path);
                 }
                 else if (entry.importer == "state_tree")
                 {

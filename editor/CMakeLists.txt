@@ -83,6 +83,9 @@ target_sources(alpha_editor PRIVATE
     scene_panel.cpp
     sequence_document.cpp
     sequence_document.hpp
+    sound_document.cpp
+    sound_document.hpp
+    sound_panel.cpp
     state_tree_document.cpp
     state_tree_panel.cpp
     state_tree_document.hpp

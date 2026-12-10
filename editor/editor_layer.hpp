@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -49,6 +50,7 @@
 #include <editor/project_settings.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/sequence_document.hpp>
+#include <editor/sound_document.hpp>
 #include <editor/state_tree_document.hpp>
 #include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
@@ -59,6 +61,7 @@
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
 #include <runtime/scene_serializer.hpp>
+#include <runtime/sound_player.hpp>
 #include <runtime/tool.hpp>
 
 namespace rendering_engine
@@ -515,6 +518,34 @@ namespace editor
     };
 
     /**
+     * @brief The Sound panel: the sound container it edits, the parser's
+     *        verdict, the instance it auditions with the parameters and
+     *        switch values it plays with, and what the rehearsal has done.
+     */
+    struct sound_panel_state
+    {
+        sound_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The parser's verdict on the revision checked last.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        std::string error;
+        bool parses{false};
+        // The container being auditioned, kept while it plays, and its instance in the engine's sound player.
+        std::shared_ptr<const assets::sound_container> audition_container;
+        runtime::sound_instance_id audition;
+        // The blend parameters' values and the switches' values the audition plays with (empty for the default).
+        std::map<std::string, float> parameters;
+        std::map<std::string, std::string> switch_values;
+        // Frames the sound rehearsal has counted, -1 when it is off, and its stage.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        int rehearsal_stage_frame{0};
+        // What the last action did, or why it failed.
+        std::string message;
+    };
+
+    /**
      * @brief The Particle Effect panel: the effect it edits, the parser's
      *        verdict, the live preview of the effect (a stage far below the
      *        scene: the effect's node, a ground, a light and a camera that
@@ -752,6 +783,7 @@ namespace editor
         bool material_graph{false};
         bool visual_script{false};
         bool sequencer{false};
+        bool sound{false};
         bool state_tree{false};
         bool particle_effect{false};
         bool build{false};
@@ -1143,6 +1175,26 @@ namespace editor
         // plays it, failing the run unless the panel shows the active state change through each of its states.
         void rehearse_state_tree();
 
+        // -- Sound panel (sound_panel.cpp) -----------------------------------
+
+        void draw_sound_window();
+        // Opens the sound container @p path (a VFS path) in the panel and shows it.
+        void open_sound(const std::string& path);
+        void draw_sound_toolbar();
+        void draw_sound_tree();
+        void draw_sound_inspector();
+        void draw_sound_audition();
+        // Parses the container when it changed since the last check.
+        void check_sound();
+        // Plays the container as edited through the engine's sound player, with the panel's parameters and switches.
+        void start_sound_audition();
+        void stop_sound_audition();
+        bool sound_auditioning() const;
+        // With ALPHAENGINE_EDITOR_SOUND_REHEARSAL set to a file: authors a sound from a new one, undoes and redoes
+        // each edit, saves it to the file and checks it reads back unchanged, then auditions it, moves a blend
+        // parameter while it plays and stops it.
+        void rehearse_sound();
+
         // -- Sequencer panel (sequencer_panel.cpp) ---------------------------
 
         void draw_sequencer_window();
@@ -1376,6 +1428,7 @@ namespace editor
         material_graph_state m_material_graph;
         visual_script_state m_visual_script;
         sequencer_state m_sequencer;
+        sound_panel_state m_sound;
         particle_effect_state m_particle_effect;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};
