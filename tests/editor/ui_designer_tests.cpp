@@ -3,9 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <core/math/vec2.hpp>
 #include <core/os/os.hpp>
@@ -186,4 +188,76 @@ TEST_CASE("ui designer: a document saves, reopens as it was, and is clean once s
     CHECK_FALSE(reopened.open(core::os::path_to_utf8(directory.path() / "missing.ui.json"), error));
     CHECK(error.find("could not be read") != std::string::npos);
     CHECK(reopened.doc().widgets.size() == 1);
+}
+
+TEST_CASE("ui designer: a widget's bindings are added, edited, removed, undone and saved")
+{
+    editor::ui_designer design;
+    design.add_widget(ui::widget_kind::panel);
+    std::string error;
+
+    ui::widget_binding visible;
+    visible.property = "visible";
+    visible.path = "hud.shown";
+    CHECK(design.set_binding(0, visible, error));
+    ui::widget_binding items;
+    items.property = "items";
+    items.path = "inventory";
+    items.key = "id";
+    CHECK(design.set_binding(1, items, error));
+    REQUIRE(design.selected()->bindings.size() == 2);
+
+    // An edit in place replaces the binding.
+    visible.invert = true;
+    CHECK(design.set_binding(0, visible, error));
+    CHECK(design.selected()->bindings[0].invert);
+
+    // What a document's bind entries could not hold is refused, and nothing changes.
+    ui::widget_binding twice = visible;
+    CHECK_FALSE(design.set_binding(2, twice, error));
+    CHECK(error.find("bound already") != std::string::npos);
+    ui::widget_binding no_path;
+    no_path.property = "text";
+    CHECK_FALSE(design.set_binding(2, no_path, error));
+    ui::widget_binding no_class;
+    no_class.property = "class";
+    no_class.path = "flag";
+    CHECK_FALSE(design.set_binding(2, no_class, error));
+    ui::widget_binding gap = no_path;
+    gap.path = "x";
+    CHECK_FALSE(design.set_binding(5, gap, error));
+    CHECK(design.selected()->bindings.size() == 2);
+
+    // A label lists no items.
+    editor::ui_designer labels;
+    labels.add_widget(ui::widget_kind::label);
+    CHECK_FALSE(labels.set_binding(0, items, error));
+    CHECK(error.find("does not bind 'items'") != std::string::npos);
+
+    CHECK(design.remove_binding(1));
+    CHECK_FALSE(design.remove_binding(1));
+    CHECK(design.selected()->bindings.size() == 1);
+    design.undo();
+    CHECK(design.selected()->bindings.size() == 2);
+    design.undo();
+    CHECK_FALSE(design.selected()->bindings[0].invert);
+    design.redo();
+    CHECK(design.selected()->bindings[0].invert);
+
+    const tests::temporary_directory directory;
+    const std::string path = core::os::path_to_utf8(directory.path() / "bound.ui.json");
+    REQUIRE(design.save_as(path, error));
+    editor::ui_designer reopened;
+    REQUIRE(reopened.open(path, error));
+    reopened.select({0});
+    REQUIRE(reopened.selected() != nullptr);
+    // A document holds its bindings by property, so they read back in the order of their properties' names.
+    const auto by_property = [](std::vector<ui::widget_binding> bindings)
+    {
+        std::sort(bindings.begin(),
+                  bindings.end(),
+                  [](const ui::widget_binding& a, const ui::widget_binding& b) { return a.property < b.property; });
+        return bindings;
+    };
+    CHECK(by_property(reopened.selected()->bindings) == by_property(design.selected()->bindings));
 }

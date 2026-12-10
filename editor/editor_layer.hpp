@@ -304,6 +304,18 @@ namespace editor
         float drag_start_x{0.0f};
         float drag_start_y{0.0f};
         core::math::vec2 drag_position{0.0f, 0.0f};
+        // The selected widget's bindings' text fields, as typed, one per binding, and why the last edit of one was
+        // refused.
+        struct binding_fields
+        {
+            std::array<char, 256> path{};
+            std::array<char, 128> format{};
+            std::array<char, 64> class_name{};
+            std::array<char, 64> key{};
+        };
+        std::vector<binding_fields> bindings;
+        std::string binding_message;
+        bool bindings_stale{true};
         // The name typed for a new style.
         std::array<char, 64> new_style{};
         // What the last file operation did, or why it failed.
@@ -1135,6 +1147,7 @@ namespace editor
         bool draw_ui_designer_hierarchy(const std::vector<rendering_engine::ui::widget>& widgets, widget_path& path);
         void draw_ui_designer_canvas();
         void draw_ui_designer_inspector();
+        void draw_ui_designer_bindings();
         void draw_ui_designer_styles();
 
         // -- Visual Script panel (visual_script_panel.cpp) ------------------

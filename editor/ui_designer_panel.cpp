@@ -658,6 +658,7 @@ namespace editor
             fill(state.font, selected->font.value_or(""));
             state.fields_for = design.selection();
             state.fields_valid = true;
+            state.bindings_stale = true;
         }
 
         // Every field edits a copy of the widget, written back as one change when it differs.
@@ -817,6 +818,155 @@ namespace editor
             ui::widget& target = *ui::widget_at(design.modify(), design.selection());
             edited.children = std::move(target.children);
             target = std::move(edited);
+        }
+
+        draw_ui_designer_bindings();
+    }
+
+    void editor_layer::draw_ui_designer_bindings()
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        const ui::widget* selected = design.selected();
+        if (selected == nullptr)
+        {
+            return;
+        }
+        ImGui::SeparatorText("Bindings");
+        ImGui::TextDisabled("Paths into the view model the game binds the document to; in a row, into its element.");
+        // The fields follow the widget's bindings whenever they no longer match them (another widget, an undo).
+        const auto refill = [&state](const ui::widget& widget)
+        {
+            state.bindings.assign(widget.bindings.size(), ui_designer_state::binding_fields{});
+            for (std::size_t index = 0; index < widget.bindings.size(); ++index)
+            {
+                const ui::widget_binding& binding = widget.bindings[index];
+                fill(state.bindings[index].path, binding.path);
+                fill(state.bindings[index].format, binding.format);
+                fill(state.bindings[index].class_name, binding.class_name);
+                fill(state.bindings[index].key, binding.key);
+            }
+        };
+        if (state.bindings_stale || state.bindings.size() != selected->bindings.size())
+        {
+            refill(*selected);
+            state.bindings_stale = false;
+            state.binding_message.clear();
+        }
+
+        const std::vector<std::string_view> properties = bindable_properties(selected->kind);
+        for (std::size_t index = 0; index < selected->bindings.size(); ++index)
+        {
+            ImGui::PushID(static_cast<int>(index));
+            ui::widget_binding edited = selected->bindings[index];
+            ui_designer_state::binding_fields& fields = state.bindings[index];
+            bool changed = false;
+            ImGui::SetNextItemWidth(110.0f);
+            if (ImGui::BeginCombo("##property", edited.property.c_str()))
+            {
+                for (const std::string_view property : properties)
+                {
+                    if (ImGui::Selectable(std::string{property}.c_str(), edited.property == property))
+                    {
+                        edited.property = std::string{property};
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-60.0f);
+            if (ImGui::InputTextWithHint("##path", "settings.volume", fields.path.data(), fields.path.size()))
+            {
+                edited.path = fields.path.data();
+                changed = true;
+            }
+            ImGui::SameLine();
+            const bool removed = ImGui::SmallButton("Remove");
+            if (edited.property == "items")
+            {
+                if (ImGui::InputTextWithHint("key", "(by position)", fields.key.data(), fields.key.size()))
+                {
+                    edited.key = fields.key.data();
+                    changed = true;
+                }
+            }
+            else
+            {
+                changed |= ImGui::Checkbox("two-way", &edited.two_way);
+                ImGui::SameLine();
+                changed |= ImGui::Checkbox("invert", &edited.invert);
+            }
+            if (edited.property == "text")
+            {
+                ImGui::SameLine();
+                changed |= ImGui::Checkbox("text key", &edited.text_key);
+                if (ImGui::InputTextWithHint("format", "Volume {:d}", fields.format.data(), fields.format.size()))
+                {
+                    edited.format = fields.format.data();
+                    changed = true;
+                }
+            }
+            if (edited.property == "class" &&
+                ImGui::InputTextWithHint("class", "muted", fields.class_name.data(), fields.class_name.size()))
+            {
+                edited.class_name = fields.class_name.data();
+                changed = true;
+            }
+            ImGui::PopID();
+            if (removed)
+            {
+                design.remove_binding(index);
+                state.binding_message.clear();
+                refill(*design.selected());
+                return;
+            }
+            if (changed)
+            {
+                std::string error;
+                // A refused edit (a path being retyped, say) stays in the fields until it reads as a binding.
+                state.binding_message = design.set_binding(index, edited, error) ? std::string{} : error;
+                if (const ui::widget* now = design.selected(); now == nullptr)
+                {
+                    return;
+                }
+                selected = design.selected();
+            }
+        }
+
+        // A new binding of the first property the widget has none of, with its own name as a placeholder path.
+        for (const std::string_view property : properties)
+        {
+            const bool bound =
+                std::any_of(selected->bindings.begin(),
+                            selected->bindings.end(),
+                            [property](const ui::widget_binding& binding) { return binding.property == property; });
+            if (bound)
+            {
+                continue;
+            }
+            const std::string label = "Bind " + std::string{property};
+            if (ImGui::Button(label.c_str()))
+            {
+                ui::widget_binding added;
+                added.property = std::string{property};
+                added.path = property == "class" ? "flag" : std::string{property};
+                if (property == "class")
+                {
+                    added.class_name = "active";
+                }
+                std::string error;
+                state.binding_message =
+                    design.set_binding(selected->bindings.size(), added, error) ? std::string{} : error;
+                refill(*design.selected());
+                return;
+            }
+            ImGui::SameLine();
+        }
+        ImGui::NewLine();
+        if (!state.binding_message.empty())
+        {
+            ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.4f, 1.0f}, "%s", state.binding_message.c_str());
         }
     }
 
