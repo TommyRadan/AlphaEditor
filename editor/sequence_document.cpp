@@ -80,6 +80,8 @@ namespace editor
             return json::object();
         case assets::sequence_track_kind::event:
             return json{{"event", "event"}};
+        case assets::sequence_track_kind::dialogue:
+            return json{{"line", "line"}};
         }
         return json::object();
     }

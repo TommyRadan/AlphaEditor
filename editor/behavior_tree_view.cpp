@@ -71,6 +71,7 @@ namespace editor
             case behavior_node_type::selector:
             case behavior_node_type::inverter:
             case behavior_node_type::succeeder:
+            case behavior_node_type::utility_selector:
                 return {};
             }
             return {};
