@@ -22,6 +22,11 @@
 
 #include <runtime/scene_serializer.hpp>
 
+namespace assets
+{
+    struct asset_database;
+} // namespace assets
+
 namespace runtime
 {
     struct scene;
@@ -67,6 +72,17 @@ namespace editor
      *        when it cannot be written.
      */
     bool save_scene_as(runtime::scene& scene, const std::filesystem::path& path);
+
+    /**
+     * @brief Partitions every world of @p database's content edited as one
+     *        whose objects scene is among @p saved (paths as the content
+     *        names them), writing its cells and the world file again
+     *        (assets/world_partition.hpp), so the world streams what was
+     *        just saved; returns the worlds partitioned, by path. A world
+     *        that cannot be partitioned is logged and left as it was.
+     */
+    std::vector<std::string> partition_worlds_of(const assets::asset_database& database,
+                                                 const std::vector<std::filesystem::path>& saved);
 
     /**
      * @brief Saves @p scene to the file it saves to (as

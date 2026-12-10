@@ -3,11 +3,16 @@
 
 #include <editor/scene_files.hpp>
 
+#include <algorithm>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
+#include <assets/asset_database.hpp>
 #include <assets/scene_objects.hpp>
+#include <assets/world_layout.hpp>
+#include <assets/world_partition.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/string_id.hpp>
@@ -94,6 +99,51 @@ namespace editor
             std::filesystem::remove(core::default_vfs().resolve(assets::scene_objects_directory(path)), ignored);
         }
         return path;
+    }
+
+    std::vector<std::string> partition_worlds_of(const assets::asset_database& database,
+                                                 const std::vector<std::filesystem::path>& saved)
+    {
+        std::vector<std::string> saved_paths;
+        for (const std::filesystem::path& path : saved)
+        {
+            saved_paths.push_back(core::os::generic_path_to_utf8(path.lexically_normal()));
+        }
+        std::vector<std::string> partitioned;
+        for (const assets::asset_record& record : database.records())
+        {
+            if (record.importer != "world" || record.path.starts_with("engine:"))
+            {
+                continue;
+            }
+            std::string text;
+            if (!core::os::read_text_file(database.root() / core::os::utf8_path(record.path), text))
+            {
+                continue;
+            }
+            const std::optional<assets::world_layout> layout = assets::parse_world_layout(text);
+            if (!layout || layout->objects.empty())
+            {
+                continue;
+            }
+            const std::string objects =
+                core::os::generic_path_to_utf8(core::os::utf8_path(layout->objects).lexically_normal());
+            if (std::find(saved_paths.begin(), saved_paths.end(), objects) == saved_paths.end())
+            {
+                continue;
+            }
+            std::string error;
+            if (assets::partition_world_file(database.root(), record.path, {}, &error))
+            {
+                LOG_INF("editor: partitioned the world %s", record.path.c_str());
+                partitioned.push_back(record.path);
+            }
+            else
+            {
+                LOG_ERR("editor: the world %s could not be partitioned: %s", record.path.c_str(), error.c_str());
+            }
+        }
+        return partitioned;
     }
 
     runtime::scene*
