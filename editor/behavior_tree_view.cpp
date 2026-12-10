@@ -28,6 +28,45 @@ namespace editor
             return text;
         }
 
+        // A number as the details show it: "0.1", "2".
+        std::string number_text(float number)
+        {
+            char text[32]{};
+            std::snprintf(text, sizeof(text), "%g", static_cast<double>(number));
+            return text;
+        }
+
+        // A utility selector's hysteresis and cooldown: "hysteresis 0.1, cooldown 2 s"; empty when both are 0.
+        std::string utility_selector_text(const assets::behavior_tree_node& node)
+        {
+            std::string text;
+            if (node.hysteresis > 0.0f)
+            {
+                text = "hysteresis " + number_text(node.hysteresis);
+            }
+            if (node.seconds > 0.0f)
+            {
+                text += (text.empty() ? "cooldown " : ", cooldown ") + seconds_text(node.seconds);
+            }
+            return text;
+        }
+
+        // What scores @p child of a utility selector: "weight 2: hunger, distance food".
+        std::string utility_text(const assets::behavior_tree_node& child)
+        {
+            std::string text = "weight " + number_text(child.utility.weight);
+            bool first = true;
+            for (const assets::utility_consideration& consideration : child.utility.considerations)
+            {
+                text += first ? ": " : ", ";
+                first = false;
+                text += consideration.name.empty()
+                            ? std::string{assets::utility_input_name(consideration.input)} + " " + consideration.key
+                            : consideration.name;
+            }
+            return text;
+        }
+
         // A leaf's task, condition or script, then its arguments: "move_to (key = \"target\")".
         std::string leaf_text(const assets::behavior_tree_node& node)
         {
@@ -57,6 +96,8 @@ namespace editor
             {
             case behavior_node_type::parallel:
                 return node.parallel_all ? "succeeds once every child has" : "succeeds once one child has";
+            case behavior_node_type::utility_selector:
+                return utility_selector_text(node);
             case behavior_node_type::repeat:
                 return node.count == 0 ? "for ever" : std::to_string(node.count) + " times";
             case behavior_node_type::cooldown:
@@ -216,6 +257,10 @@ namespace editor
                 if (next.parent != behavior_tree_view::no_row)
                 {
                     view.rows[next.parent].children.push_back(row_index);
+                    if (tree.nodes[view.rows[next.parent].node].type == assets::behavior_node_type::utility_selector)
+                    {
+                        row.utility = utility_text(node);
+                    }
                 }
                 for (auto child = node.children.rbegin(); child != node.children.rend(); ++child)
                 {
@@ -252,6 +297,7 @@ namespace editor
                 row.running = state.running;
                 row.last_tick = state.last_tick;
                 row.reached = state.last_tick != 0 && state.last_tick == view.ticks;
+                row.score = state.score;
             }
         }
         view.active_path.clear();

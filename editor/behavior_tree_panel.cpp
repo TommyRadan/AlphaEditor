@@ -259,8 +259,23 @@ namespace editor
             }
         }
 
+        if (view.live && row.score >= 0.0f)
+        {
+            // The score its utility selector gave it, beside the status.
+            ImGui::SameLine();
+            ImGui::TextDisabled("%.2f", static_cast<double>(row.score));
+        }
+
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(row.detail.c_str());
+        if (!row.utility.empty())
+        {
+            if (!row.detail.empty())
+            {
+                ImGui::SameLine();
+            }
+            ImGui::TextDisabled("%s", row.utility.c_str());
+        }
 
         if (open && !row.children.empty())
         {

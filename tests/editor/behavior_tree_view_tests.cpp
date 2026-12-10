@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <assets/behavior_tree.hpp>
+#include <core/math/dvec3.hpp>
 #include <core/math/vec3.hpp>
 #include <core/vfs/vfs.hpp>
 #include <editor/behavior_tree_view.hpp>
@@ -277,6 +278,49 @@ TEST_CASE("behaviour tree view: the details name each node type's settings")
     CHECK(view.rows[5].type == "cooldown");
     CHECK(view.rows[5].detail == "2 s");
     CHECK(view.rows[6].detail == "0.25 s");
+}
+
+TEST_CASE("behaviour tree view: a utility selector's children show what scores them and the scores they get")
+{
+    const auto tree = std::make_shared<const assets::behavior_tree>(parse(R"({
+        "format": "alphaengine.behavior_tree", "version": 1, "blackboard": {"hunger": 0.8, "tired": 0.3},
+        "root": {"type": "utility_selector", "name": "day", "hysteresis": 0.1, "cooldown": 2, "children": [
+            {"type": "wait", "name": "eat", "seconds": 5, "utility": {"weight": 2, "considerations": [
+                {"name": "hunger", "input": "blackboard", "key": "hunger"},
+                {"input": "distance", "key": "table", "range": [0, 20], "invert": true}]}},
+            {"type": "wait", "name": "sleep", "seconds": 5, "utility": {"considerations": [
+                {"input": "blackboard", "key": "tired"}]}},
+            {"type": "wait", "name": "idle", "seconds": 5}
+        ]}
+    })"));
+    editor::behavior_tree_view view = editor::make_view(*tree);
+    CHECK(row(view, "day").detail == "hysteresis 0.1, cooldown 2 s");
+    CHECK(row(view, "day").utility.empty());
+    CHECK(row(view, "eat").detail == "5 s");
+    CHECK(row(view, "eat").utility == "weight 2: hunger, distance table");
+    CHECK(row(view, "sleep").utility == "weight 1: blackboard tired");
+    CHECK(row(view, "idle").utility == "weight 1");
+    CHECK(row(view, "eat").score < 0.0f);
+
+    rendering_engine::render_world world;
+    runtime::scene_manager scenes{world};
+    scenes.init();
+    runtime::node& villager = scenes.persistent_scene().create_node(core::string_id{"villager"});
+    runtime::node& table = scenes.persistent_scene().create_node(core::string_id{"table"});
+    table.set_world_position(core::math::dvec3{0.0, 10.0, 0.0});
+    {
+        ai::tree_instance instance{tree};
+        instance.board().set("table", table.handle());
+        instance.tick(villager, nullptr, 0.25f);
+        view = editor::make_view(instance);
+        // Two considerations, 0.8 and 0.5, each raised by (1 - a) * a / 2, times the weight.
+        CHECK(row(view, "eat").score == doctest::Approx((0.8f + 0.2f * 0.4f) * (0.5f + 0.5f * 0.25f) * 2.0f));
+        CHECK(row(view, "sleep").score == doctest::Approx(0.3f));
+        CHECK(row(view, "idle").score == doctest::Approx(1.0f));
+        CHECK(row(view, "day").score < 0.0f);
+        CHECK(editor::describe_active_path(view) == "day > eat");
+    }
+    scenes.quit();
 }
 
 TEST_CASE("behaviour tree view: a malformed tree built in code still makes a view of what is reached")
