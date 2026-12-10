@@ -294,13 +294,18 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "derived data rehearsal: local store" "$log_dir/smoke-editor-derived-data.log"; then
         record "smoke editor derived data shown" FAIL "the rehearsal did not log the panel's counts"
     fi
-    # The UI Designer's stylesheets: the editor opens AlphaSamples' widgets document, forces :hover on its card, finds
-    # where its computed style comes from, and adds a rule for the hovered card and undoes it, checking the preview.
-    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 60 widgets -- \
+    # The UI Designer's stylesheets and inspector: the editor opens AlphaSamples' widgets document, forces :hover on its
+    # card, finds where its computed style comes from, adds a rule for the hovered card and undoes it, checking the
+    # preview, then adds a widget of every kind and inspects each, lays the card out as a flex column and gives a label
+    # a text key read in German, and undoes it all.
+    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 100 widgets -- \
         ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL=1
     if ! grep -q "UI style rehearsal: a forced state's rule previewed and undone" \
         "$log_dir/smoke-editor-ui-styles.log"; then
         record "smoke editor ui styles previewed" FAIL "the forced state's rule was not previewed and undone"
+    fi
+    if ! grep -q "UI inspector rehearsal: every edit undone" "$log_dir/smoke-editor-ui-styles.log"; then
+        record "smoke editor ui inspector" FAIL "the widget kinds, layout and text key were not inspected and undone"
     fi
     # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
     # model in the scene and undoes it, with synchronization validation.
