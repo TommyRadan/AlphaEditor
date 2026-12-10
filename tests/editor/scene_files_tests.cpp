@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 
+#include <assets/asset_database.hpp>
 #include <assets/scene_objects.hpp>
+#include <assets/world_layout.hpp>
 #include <core/math/vec3.hpp>
 #include <core/os/os.hpp>
 #include <editor/command_stack.hpp>
@@ -364,4 +366,42 @@ TEST_CASE("scene files: a split copy of the samples' showcase scene saves only t
         CAPTURE(file);
         CHECK((text != before.at(file)) == (file == edited_file.front()));
     }
+}
+
+TEST_CASE("scene files: saving a world's objects scene partitions the world again, and no other")
+{
+    tests::temporary_directory content;
+    const std::string objects_scene = R"({"format": "alphaengine.scene", "version": 4, "layout": "split"})";
+    content.write_file("world/objects.scene.json", objects_scene);
+    content.write_file("world/objects.objects/abcdef00000000000000000000000001.object.json",
+                       R"({"format": "alphaengine.scene.object", "version": 4,
+        "guid": "abcdef00000000000000000000000001", "order": 1, "nodes": [
+        {"id": 1, "name": "crate", "parent": null, "active": true,
+         "transform": {"position": [15, 5, 0], "rotation": [1, 0, 0, 0], "scale": [1, 1, 1]}}]})");
+    content.write_file("world/main.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "objects": "world/objects.scene.json", "grids": [{"name": "props", "cell_size": 10}], "cells": []})");
+    content.write_file("other/other.scene.json", objects_scene);
+    assets::asset_database database{content.path()};
+    database.scan();
+
+    // Saving another scene leaves the world as it is, as does a file of that name outside the content.
+    CHECK(editor::partition_worlds_of(database, {"other/other.scene.json"}).empty());
+    CHECK(editor::partition_worlds_of(database, {content.path().parent_path() / "world/objects.scene.json"}).empty());
+    CHECK_FALSE(std::filesystem::exists(content.path() / "world/main.cells"));
+
+    // Saving its objects partitions it.
+    const std::vector<std::string> partitioned = editor::partition_worlds_of(database, {"world/objects.scene.json"});
+    CHECK(partitioned == std::vector<std::string>{"world/main.world.json"});
+    const std::optional<assets::world_layout> layout =
+        assets::parse_world_layout(tests::read_file(content.path() / "world/main.world.json"));
+    REQUIRE(layout.has_value());
+    REQUIRE(layout->cells.size() == 1);
+    CHECK(layout->cells[0].name == "props_1_0");
+    CHECK(std::filesystem::exists(content.path() / "world/main.cells/props_1_0.scene.json"));
+
+    // As does saving it by its absolute path, as a scene opened from the Assets panel saves.
+    std::filesystem::remove_all(content.path() / "world/main.cells");
+    CHECK(editor::partition_worlds_of(database, {content.path() / "world" / "objects.scene.json"}) ==
+          std::vector<std::string>{"world/main.world.json"});
+    CHECK(std::filesystem::exists(content.path() / "world/main.cells/props_1_0.scene.json"));
 }
