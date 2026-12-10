@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <filesystem>
 #include <string>
 
 #include <core/math/vec3.hpp>
@@ -73,6 +74,8 @@ REFLECT_TYPES()
 TEST_CASE("play session: the edited scene plays as a copy and comes back untouched on stop")
 {
     play_fixture fixture;
+    fixture.level->set_source_path("scenes/level.scene.json");
+    fixture.level->set_source_split(true);
     const std::string edited = runtime::save_scene(*fixture.level).to_string();
     editor::play_session session;
 
@@ -84,6 +87,9 @@ TEST_CASE("play session: the edited scene plays as a copy and comes back untouch
     REQUIRE(copy != nullptr);
     CHECK(session.is_copy(fixture.scenes, *copy));
     CHECK(fixture.scenes.name_of(*copy) == core::string_id{"level (playing)"});
+    // The copy stands for the scene's file, in the file's form.
+    CHECK(copy->source_path() == std::filesystem::path{"scenes/level.scene.json"});
+    CHECK(copy->source_split());
     CHECK(&fixture.scenes.active_scene() == copy);
     // The editor's own scene neither plays nor is copied.
     CHECK(fixture.scenes.is_enabled(*fixture.editor_scene));

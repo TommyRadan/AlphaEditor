@@ -13,6 +13,8 @@
 #include <editor/editor_layer.hpp>
 
 #include <cstdio>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -58,6 +60,27 @@ namespace editor
         if (report.failed == 0 && terrains_saved)
         {
             document_history().mark_saved();
+        }
+    }
+
+    void editor_layer::convert_active_scene(runtime::scene_layout layout)
+    {
+        end_sequence_preview();
+        commit_edits(true);
+        runtime::scene_manager& scenes = *m_engine->scenes;
+        runtime::scene& active = scenes.active_scene();
+        const char* form = layout == runtime::scene_layout::split ? "one file per object" : "one file";
+        const std::optional<std::filesystem::path> path = convert_scene(scenes, active, layout);
+        if (!path.has_value())
+        {
+            LOG_WRN("editor: could not save the active scene as %s", form);
+            return;
+        }
+        LOG_INF("editor: saved %s as %s", core::os::path_to_utf8(*path).c_str(), form);
+        // The file holds the scene as it stands, as Save leaves it.
+        if (project_scenes(scenes, m_scene_view.scene).size() == 1)
+        {
+            m_edits.history.mark_saved();
         }
     }
 
@@ -171,6 +194,21 @@ namespace editor
                 core::os::path_to_utf8(runtime::default_scene_path(active, m_engine->scenes->name_of(active).view()));
             std::snprintf(m_document.save_as_path.data(), m_document.save_as_path.size(), "%s", current.c_str());
             m_document.show_save_as = true;
+        }
+        // The active scene's form: one file, or one file per object, which
+        // the scene's saves keep writing.
+        const bool split = active.source_split();
+        if (ImGui::MenuItem(
+                split ? "Join scene into one file" : "Split scene into object files", nullptr, false, can_save_as))
+        {
+            convert_active_scene(split ? runtime::scene_layout::whole : runtime::scene_layout::split);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("%s",
+                              split ? "Save the active scene as one file holding every node"
+                                    : "Save the active scene as a scene file and one file per top-level node, "
+                                      "so an edit to one object touches only that object's file");
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Quit"))

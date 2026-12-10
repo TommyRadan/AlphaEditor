@@ -56,6 +56,7 @@
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
+#include <runtime/scene_serializer.hpp>
 #include <runtime/tool.hpp>
 
 namespace rendering_engine
@@ -859,10 +860,13 @@ namespace editor
 
         // -- Document (document.cpp) ----------------------------------------
 
-        // The File menu's items: new, save, save as, quit.
+        // The File menu's items: new, save, save as, split or join, quit.
         void draw_file_menu_items();
         // Saves every project scene and marks the history saved.
         void save_document();
+        // Saves the active scene in the form @p layout, which its later
+        // saves keep: File > Split scene into object files, and back.
+        void convert_active_scene(runtime::scene_layout layout);
         // Runs @p action now when nothing is unsaved, otherwise after the
         // "save changes?" prompt; @p path is the scene an open names.
         void request(document_state::pending_action action, std::string path = {});

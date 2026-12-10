@@ -85,6 +85,7 @@ namespace editor
             const core::string_id copy_name{name + copy_suffix};
             runtime::scene& copy = scenes.load(copy_name, runtime::load_mode::additive);
             copy.set_source_path(scene->source_path());
+            copy.set_source_split(scene->source_split());
             runtime::instantiate(snapshot, copy.root);
             // What a save game made while playing is a difference against.
             runtime::mark_save_baseline(copy);

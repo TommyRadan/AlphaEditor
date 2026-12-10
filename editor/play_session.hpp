@@ -35,7 +35,8 @@ namespace editor
      * scene of its own (named after it, with @ref copy_suffix), which is
      * what plays: the copy is a separate instance of the scene, so nothing
      * done while playing reaches the edited scene. A copy remembers its
-     * scene's file and what the snapshot gave its nodes
+     * scene's file and the file's form (one file, or one file per object)
+     * and what the snapshot gave its nodes
      * (@c runtime::mark_save_baseline), so a save game made while playing
      * holds it as a game's own run holds the level. The copy of the active
      * scene becomes the active scene.

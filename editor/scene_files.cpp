@@ -4,11 +4,14 @@
 #include <editor/scene_files.hpp>
 
 #include <string_view>
+#include <system_error>
 #include <utility>
 
+#include <assets/scene_objects.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
 #include <core/string_id.hpp>
+#include <core/vfs/vfs.hpp>
 #include <runtime/scene.hpp>
 #include <runtime/scene_manager.hpp>
 #include <runtime/scene_serializer.hpp>
@@ -72,6 +75,25 @@ namespace editor
         }
         scene.set_source_path(path);
         return true;
+    }
+
+    std::optional<std::filesystem::path>
+    convert_scene(runtime::scene_manager& scenes, runtime::scene& scene, runtime::scene_layout layout)
+    {
+        std::filesystem::path path = runtime::default_scene_path(scene, scenes.name_of(scene).view());
+        if (!runtime::save_scene(scene, path, layout))
+        {
+            return std::nullopt;
+        }
+        scene.set_source_path(path);
+        if (layout == runtime::scene_layout::whole)
+        {
+            // The save emptied the object directory; removing a directory
+            // that still holds anything fails and leaves it be.
+            std::error_code ignored;
+            std::filesystem::remove(core::default_vfs().resolve(assets::scene_objects_directory(path)), ignored);
+        }
+        return path;
     }
 
     runtime::scene*
