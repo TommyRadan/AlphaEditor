@@ -4,8 +4,9 @@
 /**
  * @file scene_files.hpp
  * @brief The scenes the editor edits and the files they save to: which
- *        loaded scenes belong to the project, saving them, and opening or
- *        starting a scene in their place.
+ *        loaded scenes belong to the project, saving them, converting one
+ *        between one file and one file per object, and opening or starting
+ *        a scene in their place.
  *
  * Device-free and ImGui-free: the unit tests save, open and reload scenes
  * with no engine.
@@ -15,8 +16,11 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <runtime/scene_serializer.hpp>
 
 namespace runtime
 {
@@ -48,15 +52,35 @@ namespace editor
      *        loaded from, or to @c scenes/<name>.scene.json under the content
      *        root (@c runtime::default_scene_path), and makes that file the
      *        scene's source.
+     *
+     * Each scene is written in its own form (@c runtime::save_scene): a
+     * scene of one file per object rewrites only the object files whose
+     * text changed and deletes those of the objects removed, so a save
+     * touches no file of an object nobody edited.
      */
     save_report save_project_scenes(runtime::scene_manager& scenes, const runtime::scene* editor_scene);
 
     /**
-     * @brief Saves @p scene to @p path and makes it the scene's source, so
-     *        the next save writes there too; false, with the error logged,
+     * @brief Saves @p scene to @p path, in its own form as
+     *        @ref save_project_scenes does, and makes it the scene's source,
+     *        so the next save writes there too; false, with the error logged,
      *        when it cannot be written.
      */
     bool save_scene_as(runtime::scene& scene, const std::filesystem::path& path);
+
+    /**
+     * @brief Saves @p scene to the file it saves to (as
+     *        @ref save_project_scenes names it) in the form @p layout, which
+     *        becomes the scene's, and makes that file the scene's source:
+     *        split, the scene file and one object file per top-level node
+     *        in the directory beside it; whole, one file holding every node,
+     *        with the object files deleted and their directory too once it
+     *        is empty (@c runtime::save_scene, runtime/scene_serializer.hpp).
+     * @return The scene file written, or @c std::nullopt (with the error
+     *         logged) when it cannot be written.
+     */
+    std::optional<std::filesystem::path>
+    convert_scene(runtime::scene_manager& scenes, runtime::scene& scene, runtime::scene_layout layout);
 
     /**
      * @brief Opens the scene file @p path as the active scene in place of the

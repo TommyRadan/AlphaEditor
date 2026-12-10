@@ -71,8 +71,11 @@ namespace editor
     /**
      * @brief Renames or moves the file or folder @p from to @p to, with the
      *        meta of every asset it holds, and rescans: every asset keeps its
-     *        GUID. False, with the reason in @p error, when @p from is not
-     *        there, @p to is, or either is outside the root.
+     *        GUID. A scene file of one file per object takes the directory of
+     *        its object files along (@c assets::scene_objects_directory, named
+     *        after the scene). False, with the reason in @p error, when
+     *        @p from is not there, @p to is (or the object directory @p to
+     *        would take), or either is outside the root.
      */
     bool
     move_asset(assets::asset_database& database, const std::string& from, const std::string& to, std::string& error);

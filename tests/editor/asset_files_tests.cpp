@@ -90,6 +90,37 @@ TEST_CASE("asset files: a renamed or moved asset keeps its GUID")
     CHECK_FALSE(editor::move_asset(fixture.database, "nothing.lua", "something.lua", error));
 }
 
+TEST_CASE("asset files: a scene of one file per object moves with its object files")
+{
+    content_fixture fixture;
+    const std::filesystem::path root = fixture.directory.path() / "content";
+    const std::string object = "6ca1602902a7322edb2b85be293ae6a1.object.json";
+    write_text(root / "scenes/forest.scene.json",
+               "{\"format\": \"alphaengine.scene\", \"version\": 4, \"layout\": \"split\"}\n");
+    write_text(root / "scenes/forest.objects" / object, "{}\n");
+    fixture.rescan();
+    const core::guid forest = fixture.database.guid_of("scenes/forest.scene.json").value();
+    std::string error;
+
+    REQUIRE(editor::move_asset(fixture.database, "scenes/forest.scene.json", "levels/woods.scene.json", error));
+    CHECK(fixture.database.guid_of("levels/woods.scene.json") == forest);
+    CHECK(std::filesystem::is_regular_file(root / "levels/woods.objects" / object));
+    CHECK_FALSE(std::filesystem::exists(root / "scenes/forest.objects"));
+
+    // A directory where its object files would go keeps the scene where it is.
+    write_text(root / "levels/grove.objects/other.object.json", "{}\n");
+    CHECK_FALSE(editor::move_asset(fixture.database, "levels/woods.scene.json", "levels/grove.scene.json", error));
+    CHECK_FALSE(error.empty());
+    CHECK(std::filesystem::is_regular_file(root / "levels/woods.scene.json"));
+    CHECK(std::filesystem::is_regular_file(root / "levels/woods.objects" / object));
+
+    // A scene of one file takes no directory of that name along.
+    write_text(root / "scenes/level.objects/stray.txt", "stray\n");
+    REQUIRE(editor::move_asset(fixture.database, "scenes/level.scene.json", "scenes/main.scene.json", error));
+    CHECK(std::filesystem::is_regular_file(root / "scenes/level.objects/stray.txt"));
+    CHECK_FALSE(std::filesystem::exists(root / "scenes/main.objects"));
+}
+
 TEST_CASE("asset files: an imported file is copied into the folder and given a GUID")
 {
     content_fixture fixture;

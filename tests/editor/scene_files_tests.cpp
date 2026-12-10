@@ -3,10 +3,16 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
+#include <vector>
 
+#include <assets/scene_objects.hpp>
 #include <core/math/vec3.hpp>
+#include <core/os/os.hpp>
 #include <editor/command_stack.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/scene_files.hpp>
@@ -56,6 +62,64 @@ namespace
     runtime::node* first_named(runtime::scene& scene, const char* name)
     {
         return scene.find(core::string_id{name});
+    }
+
+    // The object files of the split scene file @p scene, by name, with their text.
+    std::map<std::string, std::string> object_files(const std::filesystem::path& scene)
+    {
+        std::map<std::string, std::string> files;
+        std::error_code error;
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator{assets::scene_objects_directory(scene), error})
+        {
+            files[core::os::path_to_utf8(entry.path().filename())] = tests::read_file(entry.path());
+        }
+        return files;
+    }
+
+    // The names of the object files in @p files whose text names the node @p name.
+    std::vector<std::string> files_naming(const std::map<std::string, std::string>& files, const std::string& name)
+    {
+        std::vector<std::string> found;
+        for (const auto& [file, text] : files)
+        {
+            if (text.find("\"name\": \"" + name + "\"") != std::string::npos)
+            {
+                found.push_back(file);
+            }
+        }
+        return found;
+    }
+
+    // Sets the scene file @p scene and its object files back an hour, so a
+    // check can tell the files a later save writes by their times.
+    std::filesystem::file_time_type age_scene_files(const std::filesystem::path& scene)
+    {
+        const std::filesystem::file_time_type aged = std::filesystem::last_write_time(scene) - std::chrono::hours{1};
+        std::filesystem::last_write_time(scene, aged);
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator{assets::scene_objects_directory(scene)})
+        {
+            std::filesystem::last_write_time(entry.path(), aged);
+        }
+        return aged;
+    }
+
+    // A level of three objects, the crate with a child, saved to @p path as one file per object.
+    runtime::scene& save_split_level(editing_fixture& fixture, const std::filesystem::path& path)
+    {
+        runtime::node& crate = fixture.level->create_node("crate");
+        crate.add_component(scene_file_part{.weight = 4.0f, .tag = "wood"});
+        fixture.level->create_node("lid", &crate);
+        fixture.level->create_node("barrel");
+        fixture.level->create_node("lamp");
+        REQUIRE(editor::save_scene_as(*fixture.level, path));
+        REQUIRE(editor::convert_scene(fixture.scenes, *fixture.level, runtime::scene_layout::split) ==
+                std::optional<std::filesystem::path>{path});
+        // Opened again, as the editor opens a split scene.
+        runtime::scene* opened = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+        REQUIRE(opened != nullptr);
+        return *opened;
     }
 } // namespace
 
@@ -151,4 +215,153 @@ TEST_CASE("scene files: a file that cannot be read opens nothing and unloads not
     const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
     CHECK(editor::open_scene(fixture.scenes, directory.path() / "missing.scene.json", fixture.editor_scene) == nullptr);
     CHECK(fixture.scenes.find("level") == fixture.level);
+}
+
+TEST_CASE("scene files: a split scene saved after one object changed rewrites only that object's file")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "level.scene.json";
+    editing_fixture fixture;
+    runtime::scene& level = save_split_level(fixture, path);
+    CHECK(level.source_split());
+    const std::map<std::string, std::string> before = object_files(path);
+    REQUIRE(before.size() == 3);
+    const std::vector<std::string> crate_file = files_naming(before, "crate");
+    REQUIRE(crate_file.size() == 1);
+    const std::filesystem::file_time_type aged = age_scene_files(path);
+
+    // Moved through the history, as the gizmo or the Inspector moves it.
+    runtime::node* crate = first_named(level, "crate");
+    REQUIRE(crate != nullptr);
+    editor::command_stack history;
+    const editor::node_pose from = editor::pose_of(*crate);
+    editor::node_pose to = from;
+    to.position = core::math::dvec3{100000.25, 0.0, 0.0};
+    editor::set_pose(*crate, to);
+    history.record(editor::make_pose_command(*crate, from, to));
+
+    const editor::save_report report = editor::save_project_scenes(fixture.scenes, fixture.editor_scene);
+    CHECK(report.failed == 0);
+    CHECK(report.saved == std::vector<std::filesystem::path>{path});
+    const std::map<std::string, std::string> after = object_files(path);
+    REQUIRE(after.size() == before.size());
+    for (const auto& [file, text] : after)
+    {
+        CAPTURE(file);
+        const bool edited = file == crate_file.front();
+        CHECK((text != before.at(file)) == edited);
+        CHECK((std::filesystem::last_write_time(assets::scene_objects_directory(path) / file) != aged) == edited);
+    }
+    CHECK(std::filesystem::last_write_time(path) == aged);
+
+    runtime::scene* reloaded = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+    REQUIRE(reloaded != nullptr);
+    runtime::node* moved = first_named(*reloaded, "crate");
+    REQUIRE(moved != nullptr);
+    CHECK(moved->transform.get_position() == to.position);
+    CHECK(moved->children().size() == 1);
+}
+
+TEST_CASE("scene files: a deleted object's file goes on save, and undoing the delete brings the same file back")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "level.scene.json";
+    editing_fixture fixture;
+    runtime::scene& level = save_split_level(fixture, path);
+    const std::map<std::string, std::string> before = object_files(path);
+    const std::vector<std::string> barrel_file = files_naming(before, "barrel");
+    REQUIRE(barrel_file.size() == 1);
+
+    runtime::node* barrel = first_named(level, "barrel");
+    REQUIRE(barrel != nullptr);
+    editor::command_stack history;
+    REQUIRE(history.execute(editor::make_delete_command(*barrel, *fixture.trash)));
+    CHECK(editor::save_project_scenes(fixture.scenes, fixture.editor_scene).failed == 0);
+    std::map<std::string, std::string> deleted = before;
+    deleted.erase(barrel_file.front());
+    CHECK(object_files(path) == deleted);
+
+    // The node comes back as it was, so it saves to the file it had.
+    REQUIRE(history.undo());
+    CHECK(editor::save_project_scenes(fixture.scenes, fixture.editor_scene).failed == 0);
+    CHECK(object_files(path) == before);
+}
+
+TEST_CASE("scene files: a scene split into object files and joined again reads back the same")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "level.scene.json";
+    editing_fixture fixture;
+    runtime::scene& split = save_split_level(fixture, path);
+    CHECK(assets::is_split_scene(tests::read_file(path)));
+    const std::map<std::string, std::string> objects = object_files(path);
+    CHECK(objects.size() == 3);
+    const std::string document = runtime::save_scene(split).to_string();
+
+    // Joined: one file holding every node, the object files and their directory gone.
+    REQUIRE(editor::convert_scene(fixture.scenes, split, runtime::scene_layout::whole) ==
+            std::optional<std::filesystem::path>{path});
+    CHECK_FALSE(split.source_split());
+    CHECK(split.source_path() == path);
+    CHECK(tests::read_file(path) == document);
+    CHECK_FALSE(std::filesystem::exists(assets::scene_objects_directory(path)));
+    runtime::scene* joined = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+    REQUIRE(joined != nullptr);
+    CHECK_FALSE(joined->source_split());
+    CHECK(runtime::save_scene(*joined).to_string() == document);
+    runtime::node* crate = first_named(*joined, "crate");
+    REQUIRE(crate != nullptr);
+    REQUIRE(crate->get_component<scene_file_part>() != nullptr);
+    CHECK(crate->get_component<scene_file_part>()->tag == "wood");
+
+    // Split again: each object is written to the file it had.
+    REQUIRE(editor::convert_scene(fixture.scenes, *joined, runtime::scene_layout::split) ==
+            std::optional<std::filesystem::path>{path});
+    CHECK(joined->source_split());
+    CHECK(object_files(path) == objects);
+    runtime::scene* resplit = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+    REQUIRE(resplit != nullptr);
+    CHECK(runtime::save_scene(*resplit).to_string() == document);
+}
+
+TEST_CASE("scene files: a split copy of the samples' showcase scene saves only the object edited")
+{
+    tests::temporary_directory directory;
+    const std::filesystem::path path = directory.path() / "showcase.scene.json";
+    std::filesystem::copy_file(
+        std::filesystem::path{ALPHAEDITOR_TEST_SAMPLES_DIR} / "content" / "scenes" / "showcase.scene.json", path);
+    editing_fixture fixture;
+    // No script host runs here: the scenes' Lua behaviours keep their scripts unloaded, and say so.
+    const tests::scoped_log_level quiet{core::logging::verbosity::fatal};
+    runtime::scene* whole = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+    REQUIRE(whole != nullptr);
+    REQUIRE(editor::convert_scene(fixture.scenes, *whole, runtime::scene_layout::split) ==
+            std::optional<std::filesystem::path>{path});
+    runtime::scene* level = editor::open_scene(fixture.scenes, path, fixture.editor_scene);
+    REQUIRE(level != nullptr);
+    const std::map<std::string, std::string> before = object_files(path);
+    CHECK(before.size() == level->root.children().size());
+    const std::vector<std::string> edited_file = files_naming(before, "shadow_demo");
+    REQUIRE(edited_file.size() == 1);
+    const std::vector<std::string> camera_file = files_naming(before, "camera");
+    REQUIRE(camera_file.size() == 1);
+    CHECK(before.at(camera_file.front()).find("scripts/demo/fly_camera.lua") != std::string::npos);
+
+    runtime::node* shadow_demo = first_named(*level, "shadow_demo");
+    REQUIRE(shadow_demo != nullptr);
+    editor::command_stack history;
+    const editor::node_pose from = editor::pose_of(*shadow_demo);
+    editor::node_pose to = from;
+    to.position.y += 2.0;
+    editor::set_pose(*shadow_demo, to);
+    history.record(editor::make_pose_command(*shadow_demo, from, to));
+    CHECK(editor::save_project_scenes(fixture.scenes, fixture.editor_scene).failed == 0);
+
+    const std::map<std::string, std::string> after = object_files(path);
+    REQUIRE(after.size() == before.size());
+    for (const auto& [file, text] : after)
+    {
+        CAPTURE(file);
+        CHECK((text != before.at(file)) == (file == edited_file.front()));
+    }
 }
