@@ -489,6 +489,20 @@ jobs:
             2>&1 | tee smoke-editor-derived-data.log
           grep -q "derived data rehearsal: local store" smoke-editor-derived-data.log
 
+      # The UI Designer's stylesheets: the editor opens AlphaSamples' widgets
+      # document, forces :hover on its card, finds where its computed style
+      # comes from, and adds a rule for the hovered card and undoes it.
+      - name: Smoke run (editor, ui styles)
+        timeout-minutes: 8
+        env:
+          ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL: "1"
+        run: |
+          set -euo pipefail
+          xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/widgets \
+            --width 640 --height 360 --frames 60 --fail-on-error \
+            2>&1 | tee smoke-editor-ui-styles.log
+          grep -q "UI style rehearsal: a forced state's rule previewed and undone" smoke-editor-ui-styles.log
+
       # The Assets panel: the editor renders the models' thumbnails
       # off-screen, shows the textures', places the crate model in the
       # scene and undoes it, with synchronization validation.

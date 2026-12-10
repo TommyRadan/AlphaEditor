@@ -33,6 +33,8 @@
 
 #include <imgui.h>
 
+#include <core/log.hpp>
+
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 
@@ -349,7 +351,9 @@ namespace editor
             {
                 draw_ui_designer_inspector();
                 ImGui::Separator();
+                draw_ui_designer_computed_style();
                 draw_ui_designer_styles();
+                draw_ui_designer_stylesheets();
             }
             ImGui::EndChild();
             ImGui::EndTable();
@@ -489,7 +493,10 @@ namespace editor
         draw->AddRectFilled(top_left, screen_max, IM_COL32(48, 52, 60, 255));
         draw->AddRect(top_left, screen_max, IM_COL32(120, 120, 130, 255));
 
-        const std::vector<ui::placed_widget> placed = ui::place_document(design.doc());
+        load_ui_designer_stylesheets(false);
+        const std::vector<ui::computed_style> styles =
+            preview_styles(design.doc(), state.sheets, design.selection(), state.forced_states);
+        const std::vector<ui::placed_widget> placed = ui::place_document(design.doc(), styles);
         for (const ui::placed_widget& entry : placed)
         {
             ImVec2 clip_min = top_left;
@@ -1073,6 +1080,400 @@ namespace editor
             design.settle();
             state.new_style = {};
         }
+    }
+
+    void editor_layer::load_ui_designer_stylesheets(bool force)
+    {
+        ui_designer_state& state = m_ui_designer;
+        const std::vector<std::string>& listed = state.design.doc().stylesheets;
+        if (!force && state.sheets_loaded && state.sheets_for == listed)
+        {
+            return;
+        }
+        state.sheets = load_stylesheets(state.design.doc());
+        state.sheets_for = listed;
+        state.sheets_loaded = true;
+    }
+
+    void editor_layer::draw_ui_designer_computed_style()
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        if (design.selected() == nullptr || !ImGui::CollapsingHeader("Computed style"))
+        {
+            return;
+        }
+        // The states forced on the selection, previewed on the canvas and in the table below.
+        constexpr std::array<std::pair<const char*, ui::state_flags>, 4> states{
+            std::pair{"hover", ui::widget_state::hover},
+            std::pair{"pressed", ui::widget_state::pressed},
+            std::pair{"focus", ui::widget_state::focus},
+            std::pair{"disabled", ui::widget_state::disabled}};
+        ImGui::TextUnformatted("Force:");
+        for (const auto& [name, flag] : states)
+        {
+            ImGui::SameLine();
+            bool forced = (state.forced_states & flag) != 0;
+            if (ImGui::Checkbox((std::string{":"} + name).c_str(), &forced))
+            {
+                state.forced_states = forced ? (state.forced_states | flag) : (state.forced_states & ~flag);
+            }
+        }
+        load_ui_designer_stylesheets(false);
+        const std::vector<style_explanation> rows =
+            explain_style(design.doc(), state.sheets, design.selection(), state.forced_states);
+        if (rows.empty())
+        {
+            ImGui::TextDisabled("no rule sets anything on it");
+            return;
+        }
+        if (ImGui::BeginTable("computed", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+        {
+            ImGui::TableSetupColumn("Property");
+            ImGui::TableSetupColumn("Value");
+            ImGui::TableSetupColumn("From");
+            ImGui::TableHeadersRow();
+            for (const style_explanation& row : rows)
+            {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(row.property.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(row.value.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", row.origin.c_str());
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    void editor_layer::draw_ui_designer_stylesheets()
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        if (!ImGui::CollapsingHeader("Stylesheets"))
+        {
+            return;
+        }
+        std::string error;
+        const auto refuse = [&state](const std::string& why) { state.style_message = why; };
+
+        // The stylesheet files the document lists, in cascade order.
+        ImGui::SeparatorText("Files");
+        load_ui_designer_stylesheets(false);
+        std::optional<std::size_t> dropped;
+        for (std::size_t index = 0; index < design.doc().stylesheets.size(); ++index)
+        {
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::TextUnformatted(design.doc().stylesheets[index].c_str());
+            if (index < state.sheets.size() && !state.sheets[index].error.empty())
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.35f, 1.0f}, "%s", state.sheets[index].error.c_str());
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x"))
+            {
+                dropped = index;
+            }
+            ImGui::PopID();
+        }
+        if (dropped.has_value())
+        {
+            std::vector<std::string>& listed = design.modify().stylesheets;
+            listed.erase(listed.begin() + static_cast<std::ptrdiff_t>(*dropped));
+            design.settle();
+        }
+        ImGui::SetNextItemWidth(-90.0f);
+        ImGui::InputTextWithHint("##new_sheet", "ui/<name>.uistyle", state.new_sheet.data(), state.new_sheet.size());
+        ImGui::SameLine();
+        if (ImGui::Button("Add file") && state.new_sheet[0] != '\0')
+        {
+            design.modify().stylesheets.emplace_back(state.new_sheet.data());
+            design.settle();
+            state.new_sheet[0] = '\0';
+        }
+        if (ImGui::SmallButton("Reload files"))
+        {
+            load_ui_designer_stylesheets(true);
+        }
+
+        // The document's own rules, after its files in the cascade.
+        ImGui::SeparatorText("Rules");
+        const ui::stylesheet& rules = design.doc().rules;
+        std::optional<std::size_t> removed_rule;
+        for (std::size_t rule = 0; rule < rules.rules.size(); ++rule)
+        {
+            ImGui::PushID(static_cast<int>(rule));
+            const std::string selector = selectors_text(design.doc().rules.rules[rule].selectors);
+            const bool open = ImGui::TreeNodeEx(
+                "rule", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s", selector.c_str());
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f);
+            if (ImGui::SmallButton("^") && rule > 0)
+            {
+                move_rule(design.modify().rules, rule, rule - 1);
+                design.settle();
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("v") && rule + 1 < design.doc().rules.rules.size())
+            {
+                move_rule(design.modify().rules, rule, rule + 1);
+                design.settle();
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x"))
+            {
+                removed_rule = rule;
+            }
+            if (open)
+            {
+                std::array<char, 256> typed{};
+                fill(typed, selector);
+                if (ImGui::InputText("Selector", typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+                {
+                    ui::stylesheet edited = design.doc().rules;
+                    if (set_rule_selectors(edited, rule, typed.data(), error))
+                    {
+                        design.modify().rules = std::move(edited);
+                        design.settle();
+                    }
+                    else
+                    {
+                        refuse(error);
+                    }
+                }
+                std::optional<std::size_t> removed_declaration;
+                const std::vector<ui::declaration>& declarations = design.doc().rules.rules[rule].declarations;
+                for (std::size_t index = 0; index < declarations.size(); ++index)
+                {
+                    ImGui::PushID(static_cast<int>(index));
+                    std::array<char, 64> property{};
+                    std::array<char, 256> value{};
+                    fill(property, declarations[index].property);
+                    fill(value, declarations[index].value);
+                    ImGui::SetNextItemWidth(140.0f);
+                    const bool property_done = ImGui::InputText(
+                        "##property", property.data(), property.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(-30.0f);
+                    const bool value_done =
+                        ImGui::InputText("##value", value.data(), value.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+                    if (property_done || value_done)
+                    {
+                        ui::stylesheet edited = design.doc().rules;
+                        if (set_declaration(edited, rule, index, property.data(), value.data(), error))
+                        {
+                            // The rules were replaced: the declarations listed are no longer the document's.
+                            design.modify().rules = std::move(edited);
+                            design.settle();
+                            ImGui::PopID();
+                            break;
+                        }
+                        refuse(error);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("x"))
+                    {
+                        removed_declaration = index;
+                    }
+                    ImGui::PopID();
+                }
+                if (removed_declaration.has_value())
+                {
+                    remove_declaration(design.modify().rules, rule, *removed_declaration);
+                    design.settle();
+                }
+                if (ImGui::SmallButton("+ declaration"))
+                {
+                    const std::size_t count = design.doc().rules.rules[rule].declarations.size();
+                    set_declaration(design.modify().rules, rule, count, "opacity", "1", error);
+                    design.settle();
+                }
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+        if (removed_rule.has_value())
+        {
+            remove_rule(design.modify().rules, *removed_rule);
+            design.settle();
+        }
+        ImGui::SetNextItemWidth(-90.0f);
+        const bool rule_done = ImGui::InputTextWithHint("##new_rule",
+                                                        "panel.primary:hover",
+                                                        state.new_rule.data(),
+                                                        state.new_rule.size(),
+                                                        ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if ((ImGui::Button("Add rule") || rule_done) && state.new_rule[0] != '\0')
+        {
+            ui::stylesheet edited = design.doc().rules;
+            if (add_rule(edited, state.new_rule.data(), error).has_value())
+            {
+                design.modify().rules = std::move(edited);
+                design.settle();
+                state.new_rule[0] = '\0';
+            }
+            else
+            {
+                refuse(error);
+            }
+        }
+
+        // The :root variables the rules read with var(--name).
+        ImGui::SeparatorText("Variables");
+        std::optional<std::string> removed_variable;
+        for (const auto& [name, value] : design.doc().rules.variables)
+        {
+            ImGui::PushID(name.c_str());
+            std::array<char, 64> typed_name{};
+            std::array<char, 256> typed_value{};
+            fill(typed_name, name);
+            fill(typed_value, value);
+            ImGui::SetNextItemWidth(140.0f);
+            if (ImGui::InputText("##name", typed_name.data(), typed_name.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+            {
+                ui::stylesheet edited = design.doc().rules;
+                if (rename_variable(edited, name, typed_name.data()))
+                {
+                    design.modify().rules = std::move(edited);
+                    design.settle();
+                    ImGui::PopID();
+                    break;
+                }
+                refuse("'" + std::string{typed_name.data()} + "' is empty or another variable's name");
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-30.0f);
+            if (ImGui::InputText(
+                    "##value", typed_value.data(), typed_value.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+            {
+                ui::stylesheet edited = design.doc().rules;
+                if (set_variable(edited, name, typed_value.data(), error))
+                {
+                    design.modify().rules = std::move(edited);
+                    design.settle();
+                    ImGui::PopID();
+                    break;
+                }
+                refuse(error);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("x"))
+            {
+                removed_variable = name;
+            }
+            ImGui::PopID();
+        }
+        if (removed_variable.has_value())
+        {
+            remove_variable(design.modify().rules, *removed_variable);
+            design.settle();
+        }
+        ImGui::SetNextItemWidth(-90.0f);
+        const bool variable_done = ImGui::InputTextWithHint("##new_variable",
+                                                            "--accent",
+                                                            state.new_variable.data(),
+                                                            state.new_variable.size(),
+                                                            ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if ((ImGui::Button("Add variable") || variable_done) && state.new_variable[0] != '\0')
+        {
+            ui::stylesheet edited = design.doc().rules;
+            if (set_variable(edited, state.new_variable.data(), "0", error))
+            {
+                design.modify().rules = std::move(edited);
+                design.settle();
+                state.new_variable[0] = '\0';
+            }
+            else
+            {
+                refuse(error);
+            }
+        }
+        if (!state.style_message.empty())
+        {
+            ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.35f, 1.0f}, "%s", state.style_message.c_str());
+        }
+    }
+
+    void editor_layer::rehearse_ui_styles()
+    {
+        ui_designer_state& state = m_ui_designer;
+        if (state.style_rehearsal_frame < 0)
+        {
+            return;
+        }
+        ++state.style_rehearsal_frame;
+        ui_designer& design = state.design;
+        const auto fail = [&state](const std::string& message)
+        {
+            LOG_ERR("editor: the UI style rehearsal %s", message.c_str());
+            state.style_rehearsal_frame = -1;
+        };
+        const widget_path card{0};
+        if (state.style_rehearsal_frame == 10)
+        {
+            open_ui_document("ui/widgets.ui.json");
+            if (design.doc().widgets.empty() || design.doc().stylesheets.empty())
+            {
+                fail("needs AlphaSamples' ui/widgets.ui.json, a document styled by a stylesheet");
+                return;
+            }
+            design.select(card);
+            state.forced_states = ui::widget_state::hover;
+            return;
+        }
+        if (state.style_rehearsal_frame != 30)
+        {
+            return;
+        }
+        // The card's look comes from the document's stylesheet, as the panel shows it.
+        load_ui_designer_stylesheets(true);
+        const std::vector<style_explanation> rows =
+            explain_style(design.doc(), state.sheets, card, state.forced_states);
+        const auto background = std::find_if(
+            rows.begin(), rows.end(), [](const style_explanation& row) { return row.property == "background-color"; });
+        if (background == rows.end() || background->origin.find("ui/widgets.uistyle") == std::string::npos)
+        {
+            fail("did not find the card's background colour in its stylesheet");
+            return;
+        }
+        LOG_INF("editor: UI style rehearsal: the card's %zu styled properties, its background %s from %s",
+                rows.size(),
+                background->value.c_str(),
+                background->origin.c_str());
+
+        // A rule for the forced state dims the card in the preview; undone, the card is as it was.
+        const float before = preview_styles(design.doc(), state.sheets, card, state.forced_states)[0].opacity;
+        std::string error;
+        ui::stylesheet edited = design.doc().rules;
+        const std::optional<std::size_t> rule = add_rule(edited, "#panel:hover", error);
+        if (!rule.has_value() || !set_declaration(edited, *rule, 0, "opacity", "0.25", error))
+        {
+            fail("could not write a rule for the hovered card: " + error);
+            return;
+        }
+        design.modify().rules = std::move(edited);
+        design.settle();
+        const float hovered = preview_styles(design.doc(), state.sheets, card, state.forced_states)[0].opacity;
+        const float calm = preview_styles(design.doc(), state.sheets, card, 0)[0].opacity;
+        design.undo();
+        const float undone = preview_styles(design.doc(), state.sheets, card, state.forced_states)[0].opacity;
+        LOG_INF("editor: UI style rehearsal: the card's opacity %.2f, %.2f with the :hover rule (%.2f not hovered), "
+                "%.2f undone",
+                static_cast<double>(before),
+                static_cast<double>(hovered),
+                static_cast<double>(calm),
+                static_cast<double>(undone));
+        if (hovered != 0.25f || calm != before || undone != before || !design.doc().rules.rules.empty())
+        {
+            fail("did not see the forced state's rule change the preview and its undo restore it");
+            return;
+        }
+        state.forced_states = 0;
+        LOG_INF("editor: UI style rehearsal: a forced state's rule previewed and undone");
+        state.style_rehearsal_frame = -1;
     }
 } // namespace editor
 

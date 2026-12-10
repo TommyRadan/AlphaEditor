@@ -55,6 +55,7 @@
 #include <editor/state_tree_document.hpp>
 #include <editor/terrain_editing.hpp>
 #include <editor/ui_designer.hpp>
+#include <editor/ui_style_editing.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
 #include <rendering_engine/gpu/handle.hpp>
@@ -319,6 +320,18 @@ namespace editor
         bool bindings_stale{true};
         // The name typed for a new style.
         std::array<char, 64> new_style{};
+        // The stylesheets the document lists, as read, and the list they were read for; the path, selector and
+        // variable name typed for a new one; the states forced on the selection; why the last style edit was refused.
+        std::vector<loaded_stylesheet> sheets;
+        std::vector<std::string> sheets_for;
+        bool sheets_loaded{false};
+        std::array<char, 256> new_sheet{};
+        std::array<char, 256> new_rule{};
+        std::array<char, 64> new_variable{};
+        rendering_engine::ui::state_flags forced_states{0};
+        std::string style_message;
+        // Frames the UI style rehearsal has counted, -1 when it is off.
+        int style_rehearsal_frame{-1};
         // What the last file operation did, or why it failed.
         std::string message;
     };
@@ -1207,6 +1220,16 @@ namespace editor
         void draw_ui_designer_inspector();
         void draw_ui_designer_bindings();
         void draw_ui_designer_styles();
+        // The document's stylesheets, its own rules and variables, and the selection's computed style with its
+        // origins and the states forced on it.
+        void draw_ui_designer_stylesheets();
+        void draw_ui_designer_computed_style();
+        // Reads the stylesheets the document lists again when the list changed, or always with @p force.
+        void load_ui_designer_stylesheets(bool force);
+        // With ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL set: opens AlphaSamples' widgets document, forces :hover on its
+        // card, checks where its computed style comes from, adds a rule for the forced state and undoes it, checking
+        // the preview each time.
+        void rehearse_ui_styles();
 
         // -- Visual Script panel (visual_script_panel.cpp) ------------------
 
