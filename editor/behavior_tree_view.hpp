@@ -11,7 +11,8 @@
  * The structure comes from the tree asset (assets/behavior_tree.hpp) alone,
  * so a tree opened from its file shows without a running instance; the
  * live state (each node's last status, whether it was reached on the last
- * tick, the active path) and the blackboard's values come from a
+ * tick, the active path, the score a utility selector gave each of its
+ * children) and the blackboard's values come from a
  * @c runtime::ai::tree_instance (runtime/ai/behavior_tree.hpp), read again
  * each frame while the game runs.
  *
@@ -70,6 +71,19 @@ namespace editor
         bool on_active_path{false};
         /** @brief The tick it was last reached on, 0 for never. */
         std::uint64_t last_tick{0};
+        /**
+         * @brief What scores it as a child of a utility selector, from the
+         *        tree asset: its weight and its considerations' labels
+         *        (@c "weight 2: hunger, distance food"); empty for a node no
+         *        utility selector holds.
+         */
+        std::string utility;
+        /**
+         * @brief The score its utility selector gave it the last time it
+         *        scored its children (runtime/ai/utility.hpp); negative for
+         *        never, or without an instance.
+         */
+        float score{-1.0f};
     };
 
     /** @brief What a blackboard value holds, as the panel edits it. */
