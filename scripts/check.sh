@@ -297,8 +297,11 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     # The UI Designer's stylesheets and inspector: the editor opens AlphaSamples' widgets document, forces :hover on its
     # card, finds where its computed style comes from, adds a rule for the hovered card and undoes it, checking the
     # preview, then adds a widget of every kind and inspects each, lays the card out as a flex column and gives a label
-    # a text key read in German, and undoes it all.
-    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 100 widgets -- \
+    # a text key read in German, and undoes it all; previews it on three screens, keeping the card to a phone's safe
+    # area and showing a label's text right to left in Arabic, and undoes that; then presses Play, lists the running
+    # game's view model and checks the document's bindings against it, saves an edit the running game takes in place
+    # and puts the file back.
+    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 160 widgets -- \
         ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL=1
     if ! grep -q "UI style rehearsal: a forced state's rule previewed and undone" \
         "$log_dir/smoke-editor-ui-styles.log"; then
@@ -309,6 +312,10 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     fi
     if ! grep -q "UI preview rehearsal: every edit undone" "$log_dir/smoke-editor-ui-styles.log"; then
         record "smoke editor ui previews" FAIL "the previews' safe area and right-to-left text were not checked and undone"
+    fi
+    if ! grep -q "UI binding rehearsal: the document saved, reloaded live and put back" \
+        "$log_dir/smoke-editor-ui-styles.log"; then
+        record "smoke editor ui bindings" FAIL "the view model was not listed or the save not reloaded into the game"
     fi
     # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
     # model in the scene and undoes it, with synchronization validation.
