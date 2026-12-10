@@ -531,6 +531,36 @@ namespace editor
                     draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(160, 200, 255, 90));
                 }
                 break;
+            case ui::widget_kind::button:
+            case ui::widget_kind::toggle:
+            case ui::widget_kind::slider:
+            case ui::widget_kind::progress_bar:
+            case ui::widget_kind::image:
+            case ui::widget_kind::scroll_view:
+            case ui::widget_kind::list_view:
+            case ui::widget_kind::tab_view:
+            case ui::widget_kind::dropdown:
+            case ui::widget_kind::dialog:
+            {
+                // An interactive widget's parts are the game's to draw; the preview shows its box in its colour,
+                // outlined, with its text, if any, centred in it.
+                draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
+                draw->AddQuad(quad[0], quad[1], quad[2], quad[3], IM_COL32(20, 20, 24, 200));
+                if (!entry.source->text.empty())
+                {
+                    const char* text = entry.source->text.c_str();
+                    const float font_size = entry.font_size * scale;
+                    const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text);
+                    const ImVec2 centre{(quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25f,
+                                        (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25f};
+                    draw->AddText(ImGui::GetFont(),
+                                  font_size,
+                                  ImVec2{centre.x - extent.x * 0.5f, centre.y - extent.y * 0.5f},
+                                  IM_COL32(20, 20, 24, 255),
+                                  text);
+                }
+                break;
+            }
             }
             draw->PopClipRect();
         }
