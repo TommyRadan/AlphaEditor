@@ -4,8 +4,9 @@
 /**
  * @file helpers_panel.cpp
  * @brief The Helpers panel: a toggle for the ground grid, for each of
- *        the editor's debug visualisations, for perception's debug drawing
- *        and for the light cluster heat map.
+ *        the editor's debug visualisations, for perception's and the
+ *        environment queries' debug drawing and for the light cluster heat
+ *        map.
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -17,6 +18,7 @@
 #include <alpha/config.hpp>
 #include <rendering_engine/debug_draw/infinite_grid.hpp>
 #include <rendering_engine/renderer.hpp>
+#include <runtime/ai/env_query.hpp>
 #include <runtime/engine.hpp>
 
 #if ALPHA_WITH_PHYSICS
@@ -27,8 +29,9 @@ namespace editor
 {
     // One checkbox per visualisation, plus show / hide all shortcuts. The
     // grid's checkbox is the renderer's grid proxy's visibility, and the
-    // perception checkbox the perception world's own debug drawing, which a
-    // game's script may switch as well; the others are what
+    // perception and environment query checkboxes the perception world's and
+    // the query system's own debug drawing, which a game's script may switch
+    // as well; the others are what
     // draw_debug_visuals records every frame, so a toggle takes effect on
     // the frame it is flipped in.
     void editor_layer::draw_helpers_window()
@@ -42,6 +45,7 @@ namespace editor
 #if ALPHA_WITH_PHYSICS
         runtime::ai::perception_world* perception = m_engine->perception.get();
 #endif
+        runtime::ai::query_system* queries = m_engine->queries.get();
 
         ImGui::SetNextWindowSize(ImVec2{260.0f, 0.0f}, ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Helpers", &m_show.helpers))
@@ -58,6 +62,10 @@ namespace editor
                     perception->set_debug_draw(shown);
                 }
 #endif
+                if (queries != nullptr)
+                {
+                    queries->set_debug_draw(shown);
+                }
                 m_visuals.axes = shown;
                 m_visuals.physics = shown;
                 m_visuals.lights = shown;
@@ -103,6 +111,21 @@ namespace editor
                 }
             }
 #endif
+            if (queries != nullptr)
+            {
+                bool drawn = queries->debug_draw();
+                if (ImGui::Checkbox("Environment queries", &drawn))
+                {
+                    queries->set_debug_draw(drawn);
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip(
+                        "Each finished query's candidates for %.0f s: a sphere from red (lowest score) to "
+                        "green (highest), the best larger, and a grey cross for each a test dropped",
+                        static_cast<double>(runtime::ai::query_system::debug_draw_seconds));
+                }
+            }
 
             // A view of the renderer's rather than a gizmo, so the show /
             // hide shortcuts above leave it alone.
