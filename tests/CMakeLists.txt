@@ -9,6 +9,7 @@ target_sources(alpha_editor_tests PRIVATE
     main.cpp
     support/test_support.cpp
     support/test_support.hpp
+    editor/ai_debugger_view_tests.cpp
     editor/asset_catalog_tests.cpp
     editor/asset_files_tests.cpp
     editor/asset_workflow_tests.cpp

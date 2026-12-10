@@ -169,6 +169,12 @@ namespace editor
             {
                 m_behavior_tree.rehearsal_frame = 0;
             }
+            if (const std::optional<std::string> file =
+                    core::os::environment_variable("ALPHAENGINE_EDITOR_AI_DEBUGGER_REHEARSAL"))
+            {
+                m_ai_debugger.rehearsal_frame = 0;
+                m_ai_debugger.rehearsal_file = *file;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_MATERIAL_GRAPH_REHEARSAL").has_value())
             {
                 m_material_graph_rehearsal_frame = 0;
@@ -405,6 +411,7 @@ namespace editor
             rehearse_new_project();
             rehearse_rebuild();
             rehearse_behavior_tree();
+            rehearse_ai_debugger();
             rehearse_derived_data();
             rehearse_material_graph();
             rehearse_visual_script();
@@ -445,6 +452,8 @@ namespace editor
         draw_asset_browser_window();
         draw_ui_designer_window();
         draw_behavior_tree_window();
+        draw_ai_debugger_window();
+        draw_ai_debugger_shapes();
         draw_material_graph_window();
         draw_visual_script_window();
         draw_sequencer_window();
