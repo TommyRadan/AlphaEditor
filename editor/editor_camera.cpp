@@ -10,11 +10,12 @@
 
 namespace editor
 {
-    fly_camera fly_camera::from_world(const core::math::mat4& world) noexcept
+    fly_camera fly_camera::from_world(const core::math::dmat4& world) noexcept
     {
         fly_camera camera;
-        camera.position = core::math::vec3{world.m[12], world.m[13], world.m[14]};
-        core::math::vec3 forward{world.m[0], world.m[1], world.m[2]};
+        camera.position = core::math::get_translation(world);
+        core::math::vec3 forward{
+            static_cast<float>(world.m[0]), static_cast<float>(world.m[1]), static_cast<float>(world.m[2])};
         const float length = core::math::length(forward);
         if (length > 1.0e-6f)
         {
@@ -49,7 +50,7 @@ namespace editor
         yaw = std::remainder(yaw, core::math::two_pi);
 
         const float distance = speed * (input.fast ? fast_multiplier : 1.0f) * input.seconds;
-        position = position +
-                   (forward() * input.move.x + right() * input.move.y + core::math::world_up * input.move.z) * distance;
+        position +=
+            (forward() * input.move.x + right() * input.move.y + core::math::world_up * input.move.z) * distance;
     }
 } // namespace editor

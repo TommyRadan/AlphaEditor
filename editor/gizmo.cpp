@@ -212,7 +212,10 @@ namespace editor
     // (main_scene_rect: its viewport of the whole frame, which the panels
     // partly cover, not the central node), with the camera's view and its
     // unjittered projection at the aspect the frame renders at.
-    // ImGuizmo::Manipulate always works in world space —
+    // ImGuizmo works in floats, so it is handed the camera and the node
+    // relative to the camera's eye, where a float is precise wherever in
+    // the world the camera is, and the result is moved back by the eye in
+    // doubles. ImGuizmo::Manipulate always works in that frame —
     // m_gizmo.mode only orients the translate/rotate handles, and it
     // ignores the mode entirely for scale — so the manipulated result
     // is converted back to the node's local transform by undoing its
@@ -244,13 +247,16 @@ namespace editor
         ImGuizmo::SetRect(rect.x, rect.y, rect.width, rect.height);
 
         runtime::node& node = *selected;
-        core::math::mat4 world = node.world_matrix();
-        const core::math::mat4 view = rendering_engine::view_matrix_from_world(rig.camera->world_matrix(*rig.owner));
+        const core::math::dmat4 camera_world = rig.camera->world_matrix(*rig.owner);
+        const core::math::dvec3 eye = core::math::get_translation(camera_world);
+        core::math::mat4 world = core::math::relative_to(node.world_matrix(), eye);
+        const core::math::mat4 view =
+            rendering_engine::view_matrix_from_world(core::math::relative_to(camera_world, eye));
         const core::math::mat4 projection = projection_for_output(*cam, m_engine->renderer->world().drawable_aspect());
         if (m_gizmo.operation == ImGuizmo::BOUNDS)
         {
             // The box mode sizes an irradiance volume; on a node without one it does nothing.
-            draw_volume_gizmo(node, view, projection);
+            draw_volume_gizmo(node, eye, view, projection);
             return;
         }
 
@@ -279,9 +285,11 @@ namespace editor
 
         note_pose_edit(node, pose_of(node));
         runtime::node* parent = node.parent();
-        const core::math::mat4 local = parent != nullptr ? core::math::inverse(parent->world_matrix()) * world : world;
-        const core::math::trs pose = decompose_matrix(local);
-        node.transform.set_position(pose.translation);
+        const core::math::dmat4 moved = core::math::translate(eye) * core::math::dmat4{world};
+        const core::math::dmat4 local = parent != nullptr ? core::math::inverse(parent->world_matrix()) * moved : moved;
+        const core::math::dvec3 position = core::math::get_translation(local);
+        const core::math::trs pose = decompose_matrix(core::math::relative_to(local, position));
+        node.transform.set_position(position);
         node.transform.set_quaternion(pose.rotation);
         node.transform.set_scale(pose.scale);
     }
@@ -295,6 +303,7 @@ namespace editor
     // are noted as edits in progress, which become one command once the
     // drag ends.
     void editor_layer::draw_volume_gizmo(runtime::node& node,
+                                         const core::math::dvec3& eye,
                                          const core::math::mat4& view,
                                          const core::math::mat4& projection)
     {
@@ -304,7 +313,7 @@ namespace editor
             return;
         }
         const core::math::vec3 size_before = volume->size();
-        core::math::mat4 box = volume_box_matrix(node.world_matrix(), size_before);
+        core::math::mat4 box = volume_box_matrix(core::math::relative_to(node.world_matrix(), eye), size_before);
         static constexpr float unit_cube[6] = {-0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f};
         const float snap[3] = {m_gizmo.snap_translate, m_gizmo.snap_translate, m_gizmo.snap_translate};
         ImGuizmo::Manipulate(view.data(),
@@ -324,12 +333,10 @@ namespace editor
         const volume_box moved = volume_box_from_matrix(box);
         note_pose_edit(node, pose_of(node));
         runtime::node* parent = node.parent();
-        core::math::vec3 center = moved.center;
+        core::math::dvec3 center = eye + moved.center;
         if (parent != nullptr)
         {
-            const core::math::vec4 local =
-                core::math::inverse(parent->world_matrix()) * core::math::vec4{center.x, center.y, center.z, 1.0f};
-            center = core::math::vec3{local.x, local.y, local.z};
+            center = core::math::transform_point(core::math::inverse(parent->world_matrix()), center);
         }
         node.transform.set_position(center);
 

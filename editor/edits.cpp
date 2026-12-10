@@ -32,12 +32,6 @@ namespace editor
 {
     namespace
     {
-        bool same_pose(const core::math::trs& a, const core::math::trs& b) noexcept
-        {
-            return a.translation == b.translation && a.scale == b.scale && a.rotation.w == b.rotation.w &&
-                   a.rotation.x == b.rotation.x && a.rotation.y == b.rotation.y && a.rotation.z == b.rotation.z;
-        }
-
         bool same_target(const property_target& a, const property_target& b) noexcept
         {
             return a.component == b.component && a.behavior == b.behavior && a.field == b.field;
@@ -49,7 +43,7 @@ namespace editor
         return m_edits.trash.get() != nullptr;
     }
 
-    void editor_layer::note_pose_edit(runtime::node& node, const core::math::trs& before)
+    void editor_layer::note_pose_edit(runtime::node& node, const node_pose& before)
     {
         if (m_edits.pose.has_value() && m_edits.pose->node == node.handle())
         {
@@ -88,8 +82,8 @@ namespace editor
         {
             if (runtime::node* node = m_edits.pose->node.get(); node != nullptr)
             {
-                const core::math::trs after = pose_of(*node);
-                if (!same_pose(after, m_edits.pose->before))
+                const node_pose after = pose_of(*node);
+                if (!(after == m_edits.pose->before))
                 {
                     parts.push_back(make_pose_command(*node, m_edits.pose->before, after));
                 }

@@ -150,7 +150,7 @@ namespace editor
         struct pending_pose
         {
             runtime::node_handle node;
-            core::math::trs before;
+            node_pose before;
         };
 
         // A field edit in progress: the field, its value when the edit
@@ -438,7 +438,7 @@ namespace editor
         struct saved_pose
         {
             runtime::node_handle node;
-            core::math::trs pose{};
+            node_pose pose{};
             bool active{true};
         };
         // Poses the edited scenes at the time while on (edit mode), with what it posed and the camera it names.
@@ -1007,7 +1007,10 @@ namespace editor
         // Draws every irradiance volume's box and the probes of the selected one (debug_visuals.cpp's pass).
         void draw_irradiance_volumes();
         // The gizmo over the selected node's irradiance volume box: moves the node and sizes the box.
-        void draw_volume_gizmo(runtime::node& node, const core::math::mat4& view, const core::math::mat4& projection);
+        void draw_volume_gizmo(runtime::node& node,
+                               const core::math::dvec3& eye,
+                               const core::math::mat4& view,
+                               const core::math::mat4& projection);
         // With ALPHAENGINE_EDITOR_LIGHTING_REHEARSAL set, starts a bake of the active scene on a fixed frame and
         // cancels it partway, checks that nothing was written, then bakes it to the end and checks that its
         // meshes and volumes took the new lighting in place, logging each step, so a headless run rebakes a
@@ -1172,7 +1175,7 @@ namespace editor
         void handle_edit_shortcuts();
         // Notes that @p node's pose is about to change, so the edit in
         // progress starts from @p before.
-        void note_pose_edit(runtime::node& node, const core::math::trs& before);
+        void note_pose_edit(runtime::node& node, const node_pose& before);
         // Notes that a field of @p node changed from @p before to @p after
         // (written already); one edit until no widget is active.
         void note_property_edit(runtime::node& node,

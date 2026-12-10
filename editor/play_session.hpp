@@ -15,8 +15,8 @@
 #include <cstddef>
 #include <vector>
 
-#include <core/math/trs.hpp>
 #include <core/string_id.hpp>
+#include <editor/scene_commands.hpp>
 #include <runtime/node_handle.hpp>
 
 namespace runtime
@@ -95,7 +95,7 @@ namespace editor
         struct persistent_node
         {
             runtime::node_handle node;
-            core::math::trs pose;
+            node_pose pose;
             bool active{true};
         };
 

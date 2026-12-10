@@ -106,14 +106,14 @@ namespace editor
 
         // The local pose the root of @p document has, built in @p scratch and
         // destroyed again.
-        std::optional<core::math::trs> root_pose(const runtime::scene_document& document, runtime::node& scratch)
+        std::optional<node_pose> root_pose(const runtime::scene_document& document, runtime::node& scratch)
         {
             const std::vector<runtime::node*> built = runtime::instantiate(document, scratch);
             if (built.empty())
             {
                 return std::nullopt;
             }
-            const core::math::trs pose = pose_of(*built.front());
+            const node_pose pose = pose_of(*built.front());
             for (runtime::node* node : built)
             {
                 scratch.scene()->destroy_node(*node);
@@ -187,7 +187,7 @@ namespace editor
             node->remove_component<runtime::prefab_node_component>();
         }
         // The prefab keeps its own root pose: where an instance stands is the instance's.
-        if (const std::optional<core::math::trs> pose = root_pose(before, trash); pose.has_value())
+        if (const std::optional<node_pose> pose = root_pose(before, trash); pose.has_value())
         {
             set_pose(copy, *pose);
         }

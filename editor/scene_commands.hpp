@@ -32,7 +32,9 @@
 #include <typeindex>
 #include <typeinfo>
 
-#include <core/math/trs.hpp>
+#include <core/math/dvec3.hpp>
+#include <core/math/quat.hpp>
+#include <core/math/vec3.hpp>
 #include <editor/command_stack.hpp>
 #include <runtime/node_handle.hpp>
 #include <runtime/reflection.hpp>
@@ -95,15 +97,32 @@ namespace editor
      */
     bool write_property(runtime::node& owner, const property_target& target, const runtime::field_value& value);
 
+    /**
+     * @brief A node's local pose as the editor records it for undo: the
+     *        position in doubles, as the node holds it, so a node far from
+     *        the origin is put back exactly where it was.
+     */
+    struct node_pose
+    {
+        core::math::dvec3 position{};
+        core::math::quat rotation{};
+        core::math::vec3 scale{1.0f, 1.0f, 1.0f};
+
+        friend bool operator==(const node_pose& a, const node_pose& b) noexcept
+        {
+            return a.position == b.position && a.scale == b.scale && a.rotation.w == b.rotation.w &&
+                   a.rotation.x == b.rotation.x && a.rotation.y == b.rotation.y && a.rotation.z == b.rotation.z;
+        }
+    };
+
     /** @brief @p target's local pose. */
-    core::math::trs pose_of(const runtime::node& target);
+    node_pose pose_of(const runtime::node& target);
 
     /** @brief Sets @p target's local pose to @p pose, exactly. */
-    void set_pose(runtime::node& target, const core::math::trs& pose);
+    void set_pose(runtime::node& target, const node_pose& pose);
 
     /** @brief Sets @p target's local pose from @p before to @p after ("Move <name>"). */
-    std::unique_ptr<command>
-    make_pose_command(runtime::node& target, const core::math::trs& before, const core::math::trs& after);
+    std::unique_ptr<command> make_pose_command(runtime::node& target, const node_pose& before, const node_pose& after);
 
     /** @brief Sets a field of @p owner from @p before to @p after ("Edit <name>.<field>"). */
     std::unique_ptr<command> make_property_command(runtime::node& owner,

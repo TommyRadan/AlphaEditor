@@ -108,9 +108,9 @@ TEST_CASE("scene commands: a pose edit is undone and redone exactly")
 {
     editing_fixture fixture;
     runtime::node& cube = fixture.level->create_node("cube");
-    const core::math::trs before = editor::pose_of(cube);
-    core::math::trs after;
-    after.translation = core::math::vec3{1.0f, 2.0f, 3.0f};
+    const editor::node_pose before = editor::pose_of(cube);
+    editor::node_pose after;
+    after.position = core::math::dvec3{100000.0001, 2.0, 3.0};
     after.rotation = core::math::quat_from_euler(core::math::vec3{0.1f, 0.2f, 0.3f});
     after.scale = core::math::vec3{2.0f, 2.0f, 2.0f};
 
@@ -120,10 +120,10 @@ TEST_CASE("scene commands: a pose edit is undone and redone exactly")
     CHECK(fixture.history.undo_label() == "Move cube");
 
     REQUIRE(fixture.history.undo());
-    CHECK(cube.transform.get_position() == before.translation);
+    CHECK(cube.transform.get_position() == before.position);
     CHECK(cube.transform.get_scale() == before.scale);
     REQUIRE(fixture.history.redo());
-    CHECK(cube.transform.get_position() == after.translation);
+    CHECK(cube.transform.get_position() == after.position);
     const core::math::quat rotation = cube.transform.get_quaternion();
     CHECK(rotation.x == after.rotation.x);
     CHECK(rotation.y == after.rotation.y);

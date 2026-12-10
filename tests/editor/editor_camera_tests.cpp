@@ -80,8 +80,24 @@ TEST_CASE("editor camera: a camera taken from a world pose keeps its position an
 
     const core::math::mat4 world =
         core::math::translate(core::math::mat4{1.0f}, source.position) * core::math::to_mat4(source.orientation());
-    const editor::fly_camera taken = editor::fly_camera::from_world(world);
+    const editor::fly_camera taken = editor::fly_camera::from_world(core::math::dmat4{world});
     check_near(taken.position, source.position);
     CHECK(taken.yaw == doctest::Approx(source.yaw));
     CHECK(taken.pitch == doctest::Approx(source.pitch));
+}
+
+TEST_CASE("editor camera: a camera 100 km out keeps its place and moves by small steps")
+{
+    editor::fly_camera camera;
+    camera.position = core::math::dvec3{100000.0001, -100000.0, 2.0};
+    const editor::fly_camera taken = editor::fly_camera::from_world(core::math::translate(camera.position));
+    CHECK(taken.position == camera.position);
+
+    // A step of a tenth of a millimetre, which a float position would lose.
+    editor::fly_input input;
+    input.move = core::math::vec3{1.0f, 0.0f, 0.0f};
+    input.seconds = 1.0f;
+    camera.speed = 0.0001f;
+    camera.apply(input);
+    CHECK(camera.position.x == doctest::Approx(100000.0002).epsilon(1e-12));
 }
