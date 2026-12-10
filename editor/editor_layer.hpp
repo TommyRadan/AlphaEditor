@@ -49,6 +49,7 @@
 #include <editor/particle_effect_document.hpp>
 #include <editor/play_session.hpp>
 #include <editor/project_settings.hpp>
+#include <editor/rig_graph_document.hpp>
 #include <editor/scene_commands.hpp>
 #include <editor/sequence_document.hpp>
 #include <editor/sound_document.hpp>
@@ -556,6 +557,52 @@ namespace editor
     };
 
     /**
+     * @brief The Rig Graph panel: the rig graph it edits, the parser's
+     *        verdict and the rig it parsed to, the preview on the selected
+     *        character (the animator it runs on, the rig it had, and the
+     *        inputs the panel drives), and what the rehearsal has done.
+     */
+    struct rig_graph_panel_state
+    {
+        rig_graph_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The parser's verdict on the revision checked last, and the rig it read.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        rig_graph_diagnostic diagnostic;
+        std::shared_ptr<const runtime::animation::rig_graph> parsed;
+        // The kind of node and of input the toolbar adds, and the new input's name.
+        int new_node_type{0};
+        int new_input_type{0};
+        std::array<char, 64> new_input_name{};
+        // A field the inspector adds to the selected node, and its value as JSON.
+        std::array<char, 64> new_field_key{};
+        std::array<char, 256> new_field_value{};
+        // A field edited as JSON text (a list of effectors or colliders): its node and key, and its text.
+        rig_json_field_text json_field;
+        // Whether the preview runs, the node whose animator it runs on, the rig that animator had before it, and
+        // the revision it last gave the animator.
+        bool preview{false};
+        runtime::node_handle preview_node;
+        std::shared_ptr<const runtime::animation::rig_graph> preview_saved;
+        // The input values the animator's rig had as the preview started, given back with it.
+        std::vector<std::pair<std::string, runtime::animation::rig_value>> preview_saved_inputs;
+        bool preview_active{false};
+        std::size_t previewed_revision{static_cast<std::size_t>(-1)};
+        // The inputs the panel drives while previewing (the rest are left to the game), with their values: a
+        // scalar's, a vector's in the skeleton's model space, a point's in the world.
+        std::map<std::string, bool> driven;
+        std::map<std::string, float> scalars;
+        std::map<std::string, std::array<double, 3>> vectors;
+        // Frames the rig graph rehearsal has counted, -1 when it is off, and its stage.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        int rehearsal_stage_frame{0};
+        // What the last action did, or why it failed.
+        std::string message;
+    };
+
+    /**
      * @brief The Sound panel: the sound container it edits, the parser's
      *        verdict, the instance it auditions with the parameters and
      *        switch values it plays with, and what the rehearsal has done.
@@ -854,6 +901,7 @@ namespace editor
         bool visual_script{false};
         bool sequencer{false};
         bool sound{false};
+        bool rig_graph{false};
         bool state_tree{false};
         bool particle_effect{false};
         bool build{false};
@@ -1293,6 +1341,28 @@ namespace editor
         // plays it, failing the run unless the panel shows the active state change through each of its states.
         void rehearse_state_tree();
 
+        // -- Rig Graph panel (rig_graph_panel.cpp) -----------------------------
+        // Edits a rig graph and previews it on the selected character.
+        void draw_rig_graph_window();
+        // Opens the rig graph @p path (a VFS path) in the panel and shows it.
+        void open_rig_graph(const std::string& path);
+        void draw_rig_graph_toolbar();
+        void draw_rig_graph_nodes();
+        void draw_rig_graph_inspector();
+        void draw_rig_graph_inputs();
+        void draw_rig_graph_preview();
+        // The parser's verdict on the document's revision, kept until it changes.
+        void check_rig_graph();
+        // Runs the rig as edited on the animator of the selected node, or the first below it, while the game plays,
+        // and drives the inputs the panel drives; ends the preview when it can run on none.
+        void update_rig_graph_preview();
+        // Gives the animator the preview ran on back the rig it had.
+        void end_rig_graph_preview();
+        // With ALPHAENGINE_EDITOR_RIG_GRAPH_REHEARSAL set to a file: opens AlphaSamples' pointer rig, edits a node,
+        // undoes and redoes it, saves it to the file and checks it reopens unchanged, then presses Play and previews
+        // it on the robot, checking that the robot's animator runs the edited rig and gets its own back after.
+        void rehearse_rig_graph();
+
         // -- Sound panel (sound_panel.cpp) -----------------------------------
 
         void draw_sound_window();
@@ -1402,6 +1472,12 @@ namespace editor
         {
             return m_play.playing();
         }
+        // Whether the game runs (plays or is paused) rather than being held for editing: the standalone editor's
+        // play session, or the game under the overlay.
+        bool game_running() const noexcept
+        {
+            return m_context != nullptr && m_context->get_play_mode() != runtime::play_mode::edit;
+        }
         // The history of the edited scenes, the one saving marks: set aside
         // while playing.
         command_stack& document_history() noexcept
@@ -1416,6 +1492,10 @@ namespace editor
         // Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z and Delete, while no text field
         // takes the keys.
         void handle_edit_shortcuts();
+        // Called by a panel with an undo history of its own while it is drawn: when its window has the focus, the
+        // next handle_edit_shortcuts leaves Ctrl+Z, Ctrl+Y and Delete to it (the panels are drawn after the
+        // shortcuts are handled, so the claim made on one frame holds on the next).
+        void claim_edit_shortcuts();
         // Notes that @p node's pose is about to change, so the edit in
         // progress starts from @p before.
         void note_pose_edit(runtime::node& node, const node_pose& before);
@@ -1518,6 +1598,8 @@ namespace editor
         // What the engine offers its tools: the overlay, the play mode and
         // the quit guard (runtime/tool.hpp).
         runtime::tool_context* m_context{nullptr};
+        // Whether a panel with its own history had the focus on the last frame (claim_edit_shortcuts).
+        bool m_edit_shortcuts_claimed{false};
 
         editor_mode m_mode;
         scene_view_state m_scene_view;
@@ -1548,6 +1630,7 @@ namespace editor
         visual_script_state m_visual_script;
         sequencer_state m_sequencer;
         sound_panel_state m_sound;
+        rig_graph_panel_state m_rig_graph;
         particle_effect_state m_particle_effect;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};

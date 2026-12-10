@@ -599,6 +599,21 @@ jobs:
           grep -q "sound rehearsal: stopped; the sound was authored, saved and auditioned" smoke-editor-sound.log
           test -s "${sound}"
 
+      # The Rig Graph panel: the editor opens AlphaSamples' pointer rig, edits a node, undoes and redoes it, saves
+      # it and checks it reopens unchanged, then plays the rig_graphs project and previews the rig on the robot.
+      - name: Smoke run (editor, rig graph)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          rig="$(mktemp -d)/rehearsal.rig.json"
+          ALPHAENGINE_EDITOR_RIG_GRAPH_REHEARSAL="${rig}" xvfb-run -a ./Binaries/AlphaEditor \
+            --project samples/projects/rig_graphs \
+            --width 640 --height 360 --frames 400 --frame-time 0.0166667 --fail-on-error \
+            2>&1 | tee smoke-editor-rig-graph.log
+          grep -q "rig graph rehearsal: done; the rig was edited, saved, reopened unchanged and previewed" \
+            smoke-editor-rig-graph.log
+          test -s "${rig}"
+
       # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects (the campfire and the
       # spark burst) from an empty one through the panel's edits, saves it, checks that it reads back as the
       # content's and plays it in the preview.

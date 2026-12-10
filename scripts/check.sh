@@ -363,6 +363,15 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
         "$log_dir/smoke-editor-sound.log"; then
         record "smoke editor sound auditioned" FAIL "the sound was not authored, saved and auditioned"
     fi
+    # The Rig Graph panel: the editor opens AlphaSamples' pointer rig, edits a node, undoes and redoes it, saves it
+    # and checks it reopens unchanged, then plays the rig_graphs project and previews the rig on the robot.
+    rig_file="$(mktemp -d)/rehearsal.rig.json"
+    smoke "smoke editor rig graph" "$log_dir/smoke-editor-rig-graph.log" 400 rig_graphs -- \
+        ALPHAENGINE_EDITOR_RIG_GRAPH_REHEARSAL="$rig_file"
+    if ! grep -q "rig graph rehearsal: done; the rig was edited, saved, reopened unchanged and previewed" \
+        "$log_dir/smoke-editor-rig-graph.log"; then
+        record "smoke editor rig graph previewed" FAIL "the rig was not edited, saved, reopened and previewed"
+    fi
     # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects from an empty one through
     # the panel's edits, saves it, checks that it reads back as the content's and plays it in the preview; with
     # synchronization validation.

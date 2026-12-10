@@ -280,9 +280,20 @@ namespace editor
         }
     }
 
+    void editor_layer::claim_edit_shortcuts()
+    {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        {
+            m_edit_shortcuts_claimed = true;
+        }
+    }
+
     void editor_layer::handle_edit_shortcuts()
     {
         const ImGuiIO& io = ImGui::GetIO();
+        // A panel with its own history that had the focus takes the undo, redo and delete keys.
+        const bool claimed = m_edit_shortcuts_claimed;
+        m_edit_shortcuts_claimed = false;
         if (io.WantTextInput || m_scene_view.flying)
         {
             return;
@@ -304,6 +315,10 @@ namespace editor
             {
                 save_document();
             }
+        }
+        else if (claimed)
+        {
+            return;
         }
         else if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false))
         {
