@@ -281,6 +281,13 @@ namespace editor
                     ImGui::LabelText(label, "%zu points", points->size());
                 }
                 break;
+            case field_kind::dvec3:
+                if (auto* vector = std::get_if<core::math::dvec3>(&value))
+                {
+                    changed = ImGui::DragScalarN(
+                        label, ImGuiDataType_Double, vector->data(), 3, 0.01f, nullptr, nullptr, "%.4f");
+                }
+                break;
             case field_kind::handle:
                 break;
             }
