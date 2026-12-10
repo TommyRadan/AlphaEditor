@@ -102,6 +102,8 @@ target_sources(alpha_editor PRIVATE
     timeline_panel.cpp
     ui_designer.cpp
     ui_designer.hpp
+    ui_style_editing.cpp
+    ui_style_editing.hpp
     ui_designer_panel.cpp
     viewport_mapping.cpp
     viewport_mapping.hpp

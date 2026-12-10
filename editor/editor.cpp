@@ -189,6 +189,10 @@ namespace editor
                 m_sequencer.rehearsal_frame = 0;
                 m_show.sequencer = true;
             }
+            if (core::os::environment_variable("ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL").has_value())
+            {
+                m_ui_designer.style_rehearsal_frame = 0;
+            }
             if (core::os::environment_variable("ALPHAENGINE_EDITOR_STATE_TREE_REHEARSAL").has_value())
             {
                 m_state_tree.rehearsal_frame = 0;
@@ -418,6 +422,7 @@ namespace editor
             rehearse_sequencer();
             rehearse_sound();
             rehearse_state_tree();
+            rehearse_ui_styles();
             rehearse_particle_effect();
             rehearse_lighting();
             step_lighting_bake();
