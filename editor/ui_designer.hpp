@@ -28,6 +28,19 @@ namespace editor
     /** @brief A widget's place in a document: indices from the top-level list down. */
     using widget_path = std::vector<std::size_t>;
 
+    /** @brief The properties a binding of @p kind can drive, as a document's @c bind names them. */
+    std::vector<std::string_view> bindable_properties(rendering_engine::ui::widget_kind kind);
+
+    /**
+     * @brief Why @p binding cannot be binding @p index of @p target (the
+     *        rules a document's @c bind entries are read by: a property the
+     *        widget's kind takes and no other binding of it drives, a path,
+     *        a class for a @c class binding); empty when it can.
+     */
+    std::string binding_error(const rendering_engine::ui::widget& target,
+                              std::size_t index,
+                              const rendering_engine::ui::widget_binding& binding);
+
     /**
      * @brief One UI document being designed, with its selection and its undo
      *        history.
@@ -148,6 +161,19 @@ namespace editor
          *         widget has it.
          */
         bool rename_selected(const std::string& name, std::string& error);
+
+        /**
+         * @brief Makes @p binding the selected widget's binding @p index, or
+         *        adds it after the others when @p index is their count, as
+         *        one undo step.
+         * @return false, with @p error and nothing changed, when no widget
+         *         is selected, the index is past the end, or
+         *         @ref binding_error refuses the binding.
+         */
+        bool set_binding(std::size_t index, const rendering_engine::ui::widget_binding& binding, std::string& error);
+
+        /** @brief Removes the selected widget's binding @p index, as one undo step; false when it has none there. */
+        bool remove_binding(std::size_t index);
 
         /** @brief A name no widget of the document has: @p base followed by the first free number. */
         std::string unique_name(std::string_view base) const;

@@ -4,8 +4,12 @@
 #include <editor/ui_designer.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
@@ -79,6 +83,43 @@ namespace editor
         }
 
     } // namespace
+
+    std::vector<std::string_view> bindable_properties(ui::widget_kind kind)
+    {
+        std::vector<std::string_view> properties = {"text", "value", "visible", "disabled", "class"};
+        if (kind == ui::widget_kind::list_view || kind == ui::widget_kind::group || kind == ui::widget_kind::panel ||
+            kind == ui::widget_kind::scroll_view)
+        {
+            properties.emplace_back("items");
+        }
+        return properties;
+    }
+
+    std::string binding_error(const ui::widget& target, std::size_t index, const ui::widget_binding& binding)
+    {
+        const std::vector<std::string_view> properties = bindable_properties(target.kind);
+        if (std::find(properties.begin(), properties.end(), binding.property) == properties.end())
+        {
+            return "a widget of the type '" + std::string{ui::kind_name(target.kind)} + "' does not bind '" +
+                   binding.property + "'";
+        }
+        for (std::size_t other = 0; other < target.bindings.size(); ++other)
+        {
+            if (other != index && target.bindings[other].property == binding.property)
+            {
+                return "'" + binding.property + "' is bound already";
+            }
+        }
+        if (binding.path.empty())
+        {
+            return "a binding names its path";
+        }
+        if (binding.property == "class" && binding.class_name.empty())
+        {
+            return "a class binding names its class";
+        }
+        return {};
+    }
 
     void ui_designer::reset()
     {
@@ -330,6 +371,54 @@ namespace editor
             return false;
         }
         ui::widget_at(modify(), m_selection)->name = name;
+        settle();
+        return true;
+    }
+
+    bool ui_designer::set_binding(std::size_t index, const ui::widget_binding& binding, std::string& error)
+    {
+        const ui::widget* current = selected();
+        if (current == nullptr)
+        {
+            error = "no widget is selected";
+            return false;
+        }
+        if (index > current->bindings.size())
+        {
+            error = "the widget has no binding " + std::to_string(index);
+            return false;
+        }
+        error = binding_error(*current, index, binding);
+        if (!error.empty())
+        {
+            return false;
+        }
+        if (index < current->bindings.size() && current->bindings[index] == binding)
+        {
+            return true;
+        }
+        std::vector<ui::widget_binding>& bindings = ui::widget_at(modify(), m_selection)->bindings;
+        if (index == bindings.size())
+        {
+            bindings.push_back(binding);
+        }
+        else
+        {
+            bindings[index] = binding;
+        }
+        settle();
+        return true;
+    }
+
+    bool ui_designer::remove_binding(std::size_t index)
+    {
+        const ui::widget* current = selected();
+        if (current == nullptr || index >= current->bindings.size())
+        {
+            return false;
+        }
+        std::vector<ui::widget_binding>& bindings = ui::widget_at(modify(), m_selection)->bindings;
+        bindings.erase(bindings.begin() + static_cast<std::ptrdiff_t>(index));
         settle();
         return true;
     }
