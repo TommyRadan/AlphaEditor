@@ -111,6 +111,7 @@ namespace editor
             entry.rect.size = core::math::vec2{200.0f, 16.0f};
             break;
         case kind::image:
+        case kind::shape:
             entry.rect.size = core::math::vec2{64.0f, 64.0f};
             break;
         case kind::text_field:

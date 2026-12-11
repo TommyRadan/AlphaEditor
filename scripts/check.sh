@@ -8,8 +8,9 @@
 # the headless smoke runs of the editor on lavapipe with validation and
 # with synchronization validation, in edit mode, in play mode, in its
 # Derived Data panel, in its Assets panel, in its Material Graph panel,
-# in its Sequencer, in its State Tree panel, in its Sound panel and in
-# its Particle Effect panel, and of the game with the editor's debug overlay.
+# in its Sequencer, in its State Tree panel, in its Sound panel, in its
+# Audio Graph panel and in its Particle Effect panel, and of the game with
+# the editor's debug overlay.
 #
 # By default the SPDX, format and clang-tidy steps look only at the files
 # that differ from the merge base with origin/main (committed, staged,
@@ -362,6 +363,17 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "sound rehearsal: stopped; the sound was authored, saved and auditioned" \
         "$log_dir/smoke-editor-sound.log"; then
         record "smoke editor sound auditioned" FAIL "the sound was not authored, saved and auditioned"
+    fi
+    # The Audio Graph panel: the editor builds AlphaSamples' click from a new graph on the procedural_audio project,
+    # undoes and redoes each edit, shows a compile error on the node it names, saves the graph and checks that it
+    # reads back unchanged, compiles and is the content's click, then auditions it, moves its pitch and fires its
+    # click while it plays and stops it.
+    audio_graph_file="$(mktemp -d)/rehearsal.audiograph.json"
+    smoke "smoke editor audio graph" "$log_dir/smoke-editor-audio-graph.log" "$project_frames" procedural_audio -- \
+        ALPHAENGINE_EDITOR_AUDIO_GRAPH_REHEARSAL="$audio_graph_file"
+    if ! grep -q "audio graph rehearsal: stopped; the graph was built, saved and auditioned" \
+        "$log_dir/smoke-editor-audio-graph.log"; then
+        record "smoke editor audio graph auditioned" FAIL "the graph was not built, saved and auditioned"
     fi
     # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects from an empty one through
     # the panel's edits, saves it, checks that it reads back as the content's and plays it in the preview; with
