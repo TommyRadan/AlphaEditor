@@ -13,6 +13,7 @@
 
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <editor/ui_animation_editing.hpp>
 #include <editor/ui_inspector.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 
@@ -73,9 +74,17 @@ namespace editor
 
         bool write_document(const ui::document& doc, const std::string& path, std::string& error)
         {
+            // Nothing the engine would refuse to read is written: the game could not instantiate it, nor the
+            // designer open it again.
+            const std::string text = ui::serialize_document(doc);
+            std::string read_error;
+            if (!ui::parse_document(text, read_error).has_value())
+            {
+                error = "'" + path + "' was not written: the engine would not read it: " + read_error;
+                return false;
+            }
             std::string write_error;
-            if (!core::default_vfs().write_text_file(
-                    core::os::utf8_path(path), ui::serialize_document(doc), &write_error))
+            if (!core::default_vfs().write_text_file(core::os::utf8_path(path), text, &write_error))
             {
                 error = "'" + path + "' could not be written: " + write_error;
                 return false;
@@ -364,7 +373,11 @@ namespace editor
             error = "another widget is named '" + name + "'";
             return false;
         }
-        ui::widget_at(modify(), m_selection)->name = name;
+        // The widget's animation tracks follow it to its new name.
+        const std::string before = current->name;
+        ui::document& edited = modify();
+        ui::widget_at(edited, m_selection)->name = name;
+        rename_track_widget(edited, before, name);
         settle();
         return true;
     }

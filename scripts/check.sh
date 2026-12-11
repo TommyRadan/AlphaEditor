@@ -300,8 +300,8 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     # a text key read in German, and undoes it all; previews it on three screens, keeping the card to a phone's safe
     # area and showing a label's text right to left in Arabic, and undoes that; then presses Play, lists the running
     # game's view model and checks the document's bindings against it, saves an edit the running game takes in place
-    # and puts the file back.
-    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 160 widgets -- \
+    # and puts the file back; then keys an animation of the card, previews it at a time and undoes it.
+    smoke "smoke editor ui styles" "$log_dir/smoke-editor-ui-styles.log" 170 widgets -- \
         ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL=1
     if ! grep -q "UI style rehearsal: a forced state's rule previewed and undone" \
         "$log_dir/smoke-editor-ui-styles.log"; then
@@ -316,6 +316,9 @@ if [ "$run_smoke" = 1 ] && [ "$built" = 1 ]; then
     if ! grep -q "UI binding rehearsal: the document saved, reloaded live and put back" \
         "$log_dir/smoke-editor-ui-styles.log"; then
         record "smoke editor ui bindings" FAIL "the view model was not listed or the save not reloaded into the game"
+    fi
+    if ! grep -q "UI animation rehearsal: every edit undone" "$log_dir/smoke-editor-ui-styles.log"; then
+        record "smoke editor ui animations" FAIL "the card's animation was not keyed, previewed and undone"
     fi
     # The Assets panel: the editor renders the models' thumbnails off-screen, shows the textures', places the crate
     # model in the scene and undoes it, with synchronization validation.
