@@ -113,6 +113,8 @@ target_sources(alpha_editor PRIVATE
     ui_view_models.hpp
     ui_style_editing.cpp
     ui_style_editing.hpp
+    ui_animation_editing.cpp
+    ui_animation_editing.hpp
     ui_designer_panel.cpp
     viewport_mapping.cpp
     viewport_mapping.hpp

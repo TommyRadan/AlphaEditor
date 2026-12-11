@@ -498,7 +498,8 @@ jobs:
       # safe area, Arabic text right to left) and undoes that; then plays
       # it, lists the running game's view model, checks the bindings
       # against it, saves an edit the game takes in place and puts the
-      # file back.
+      # file back; then keys an animation of the card, previews it at a
+      # time and undoes it.
       - name: Smoke run (editor, ui styles)
         timeout-minutes: 8
         env:
@@ -506,12 +507,13 @@ jobs:
         run: |
           set -euo pipefail
           xvfb-run -a ./Binaries/AlphaEditor --project samples/projects/widgets \
-            --width 640 --height 360 --frames 160 --fail-on-error \
+            --width 640 --height 360 --frames 170 --fail-on-error \
             2>&1 | tee smoke-editor-ui-styles.log
           grep -q "UI style rehearsal: a forced state's rule previewed and undone" smoke-editor-ui-styles.log
           grep -q "UI inspector rehearsal: every edit undone" smoke-editor-ui-styles.log
           grep -q "UI preview rehearsal: every edit undone" smoke-editor-ui-styles.log
           grep -q "UI binding rehearsal: the document saved, reloaded live and put back" smoke-editor-ui-styles.log
+          grep -q "UI animation rehearsal: every edit undone" smoke-editor-ui-styles.log
 
       # The Assets panel: the editor renders the models' thumbnails
       # off-screen, shows the textures', places the crate model in the
