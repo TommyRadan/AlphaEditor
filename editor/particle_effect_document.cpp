@@ -337,6 +337,11 @@ namespace editor
         return space == assets::particle_space::local ? "local" : "world";
     }
 
+    std::string_view particle_collision_mode_name(assets::particle_collision_mode mode) noexcept
+    {
+        return mode == assets::particle_collision_mode::distance_field ? "distance_field" : "depth";
+    }
+
     double stored_particle_number(float value)
     {
         // The shortest decimal that reads back as the float, read as a double, which the JSON writer prints the
@@ -1109,6 +1114,9 @@ namespace editor
             number("collision.bounce", emitter.collision.bounce, defaults.collision.bounce);
             number("collision.friction", emitter.collision.friction, defaults.collision.friction);
             number("collision.radius_scale", emitter.collision.radius_scale, defaults.collision.radius_scale);
+            name("collision.mode",
+                 particle_collision_mode_name(emitter.collision.mode),
+                 particle_collision_mode_name(defaults.collision.mode));
             name("space", particle_space_name(emitter.space), particle_space_name(defaults.space));
 
             const assets::particle_render_settings& render = emitter.render;

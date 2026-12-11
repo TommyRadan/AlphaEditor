@@ -288,8 +288,10 @@ TEST_CASE("particle effect document: an effect saves to a file and opens again")
     CHECK_FALSE(reopened.open((directory.path() / "missing.particles.json").string(), error));
 }
 
-TEST_CASE("particle effect document: the samples' campfire and spark burst are rebuilt from empty and match")
+TEST_CASE("particle effect document: the samples' particle effects are rebuilt from empty and match")
 {
     check_rebuilt("campfire.particles.json");
     check_rebuilt("spark_burst.particles.json");
+    // Snow that collides with the distance field.
+    check_rebuilt("field_snow.particles.json");
 }
