@@ -665,6 +665,8 @@ namespace editor
                 switch (entry.source->kind)
                 {
                 case ui::widget_kind::panel:
+                // A shape's outline is the game's to tessellate; the preview shows its box as a panel's.
+                case ui::widget_kind::shape:
                     draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
                     break;
                 case ui::widget_kind::label:

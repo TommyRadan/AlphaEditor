@@ -1045,6 +1045,13 @@ namespace editor
                         0.01f,
                         0.0f,
                         100.0f);
+            edit_choice(document,
+                        e,
+                        "Collide with",
+                        "collision.mode",
+                        defaults.collision.mode,
+                        2,
+                        particle_collision_mode_name);
             edit_choice(document, e, "Space", "space", defaults.space, 2, particle_space_name);
         }
 

@@ -63,6 +63,9 @@ namespace editor
     /** @brief The name a file gives @p space (@c "world" or @c "local"). */
     std::string_view particle_space_name(assets::particle_space space) noexcept;
 
+    /** @brief A collision mode's name as a file holds it: @c "depth" or @c "distance_field". */
+    std::string_view particle_collision_mode_name(assets::particle_collision_mode mode) noexcept;
+
     /** @brief @p value as a file keeps it: the shortest decimal that reads back as the same float. */
     double stored_particle_number(float value);
 
