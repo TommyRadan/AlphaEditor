@@ -34,11 +34,14 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 
+#include <core/audio/audio_graph_voice.hpp>
+#include <core/audio/audio_types.hpp>
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/math/trs.hpp>
 #include <editor/ai_debugger_view.hpp>
 #include <editor/asset_catalog.hpp>
+#include <editor/audio_graph_document.hpp>
 #include <editor/behavior_tree_view.hpp>
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
@@ -584,6 +587,50 @@ namespace editor
     };
 
     /**
+     * @brief The Audio Graph panel: the graph it edits, its field buffers,
+     *        the canvas's state, the compile's verdict, the voice it
+     *        auditions with the parameter values it plays with, and what the
+     *        rehearsal has done.
+     */
+    struct audio_graph_state
+    {
+        audio_graph_document document;
+        // The file Open and Save As use, as typed (a VFS path).
+        std::array<char, 512> path{};
+        // The selected node's id as typed, and the node and revision it was filled from.
+        std::array<char, 64> node_id{};
+        std::string fields_for;
+        std::size_t fields_revision{0};
+        // The canvas's scroll, in canvas points.
+        core::math::vec2 scroll{40.0f, 40.0f};
+        // A node dragged on the canvas, and the place it started from.
+        std::string dragging;
+        core::math::vec2 drag_origin{0.0f, 0.0f};
+        // A connection being drawn from a node's output to an input, or from an input back to an output.
+        std::string link_from;
+        std::string link_from_output;
+        std::string link_to;
+        std::string link_input;
+        // Where the canvas's add menu puts the node it adds, in canvas points.
+        core::math::vec2 add_at{0.0f, 0.0f};
+        // The compile's verdict on the revision checked last.
+        std::size_t checked_revision{static_cast<std::size_t>(-1)};
+        audio_graph_diagnostic diagnostic;
+        bool valid{false};
+        // The program being auditioned, kept while it plays, and its voice in the engine's mixer.
+        std::shared_ptr<const core::audio_graph_program> audition_program;
+        core::audio_voice_id audition;
+        // The parameters' values the audition plays with (a parameter's default until moved).
+        std::map<std::string, float> parameters;
+        // Frames the audio graph rehearsal has counted, -1 when it is off, and its stage.
+        int rehearsal_frame{-1};
+        int rehearsal_stage{0};
+        int rehearsal_stage_frame{0};
+        // What the last action did, or why it failed.
+        std::string message;
+    };
+
+    /**
      * @brief The Particle Effect panel: the effect it edits, the parser's
      *        verdict, the live preview of the effect (a stage far below the
      *        scene: the effect's node, a ground, a light and a camera that
@@ -854,6 +901,7 @@ namespace editor
         bool visual_script{false};
         bool sequencer{false};
         bool sound{false};
+        bool audio_graph{false};
         bool state_tree{false};
         bool particle_effect{false};
         bool build{false};
@@ -1313,6 +1361,30 @@ namespace editor
         // parameter while it plays and stops it.
         void rehearse_sound();
 
+        // -- Audio Graph panel (audio_graph_panel.cpp) -----------------------
+
+        void draw_audio_graph_window();
+        // Opens the audio graph @p path (a VFS path) in the panel and shows it.
+        void open_audio_graph(const std::string& path);
+        void draw_audio_graph_toolbar();
+        void draw_audio_graph_canvas();
+        void draw_audio_graph_inspector();
+        void draw_audio_graph_audition();
+        // Compiles the graph when it changed since the last check.
+        void check_audio_graph();
+        // Plays the graph as edited through the engine's mixer, with the panel's parameter values.
+        void start_audio_graph_audition();
+        void stop_audio_graph_audition();
+        bool audio_graph_auditioning() const;
+        // Moves the parameter @p name of the voice auditioned, or fires its trigger @p name; false when it has none.
+        bool set_audio_graph_parameter(const std::string& name, float value);
+        bool fire_audio_graph_trigger(const std::string& name);
+        // With ALPHAENGINE_EDITOR_AUDIO_GRAPH_REHEARSAL set to a file: builds AlphaSamples' click from a new graph,
+        // undoes and redoes each edit, shows a compile error on the node it names and undoes it, saves the graph to
+        // the file and checks that it reads back unchanged, compiles and is the content's click, then auditions it,
+        // moves its pitch and fires its click while it plays, and stops it.
+        void rehearse_audio_graph();
+
         // -- Sequencer panel (sequencer_panel.cpp) ---------------------------
 
         void draw_sequencer_window();
@@ -1548,6 +1620,7 @@ namespace editor
         visual_script_state m_visual_script;
         sequencer_state m_sequencer;
         sound_panel_state m_sound;
+        audio_graph_state m_audio_graph;
         particle_effect_state m_particle_effect;
         // Frames the material graph rehearsal has counted; -1 when it is off.
         int m_material_graph_rehearsal_frame{-1};

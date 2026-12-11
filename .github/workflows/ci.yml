@@ -599,6 +599,23 @@ jobs:
           grep -q "sound rehearsal: stopped; the sound was authored, saved and auditioned" smoke-editor-sound.log
           test -s "${sound}"
 
+      # The Audio Graph panel: the editor builds AlphaSamples' click from a new graph on the procedural_audio
+      # project, undoes and redoes each edit, shows a compile error on the node it names, saves the graph and checks
+      # that it reads back unchanged, compiles and is the content's click, then auditions it, moves its pitch and
+      # fires its click while it plays and stops it.
+      - name: Smoke run (editor, audio graph)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          graph="$(mktemp -d)/rehearsal.audiograph.json"
+          ALPHAENGINE_EDITOR_AUDIO_GRAPH_REHEARSAL="${graph}" xvfb-run -a ./Binaries/AlphaEditor \
+            --project samples/projects/procedural_audio \
+            --width 640 --height 360 --frames 120 --fail-on-error \
+            2>&1 | tee smoke-editor-audio-graph.log
+          grep -q "audio graph rehearsal: stopped; the graph was built, saved and auditioned" \
+            smoke-editor-audio-graph.log
+          test -s "${graph}"
+
       # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects (the campfire and the
       # spark burst) from an empty one through the panel's edits, saves it, checks that it reads back as the
       # content's and plays it in the preview.
