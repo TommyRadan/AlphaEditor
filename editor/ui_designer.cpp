@@ -13,6 +13,7 @@
 
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
+#include <editor/ui_animation_editing.hpp>
 #include <editor/ui_inspector.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
 
@@ -364,7 +365,11 @@ namespace editor
             error = "another widget is named '" + name + "'";
             return false;
         }
-        ui::widget_at(modify(), m_selection)->name = name;
+        // The widget's animation tracks follow it to its new name.
+        const std::string before = current->name;
+        ui::document& edited = modify();
+        ui::widget_at(edited, m_selection)->name = name;
+        rename_track_widget(edited, before, name);
         settle();
         return true;
     }
