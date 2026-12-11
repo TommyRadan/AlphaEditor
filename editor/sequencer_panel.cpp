@@ -427,6 +427,8 @@ namespace editor
         {
             state.document.settle();
         }
+        // Focused, the panel's own history takes Ctrl+Z, Ctrl+Y and Delete from the scene's.
+        claim_edit_shortcuts();
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput)
         {
             const bool control = ImGui::GetIO().KeyCtrl;

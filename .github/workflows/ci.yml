@@ -614,9 +614,9 @@ jobs:
             smoke-editor-rig-graph.log
           test -s "${rig}"
 
-      # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects (the campfire and the
-      # spark burst) from an empty one through the panel's edits, saves it, checks that it reads back as the
-      # content's and plays it in the preview.
+      # The Particle Effect panel: the editor rebuilds each of AlphaSamples' particle effects (the campfire, the
+      # spark burst and the snow that collides with the distance field) from an empty one through the panel's
+      # edits, saves it, checks that it reads back as the content's and plays it in the preview.
       - name: Smoke run (editor, particle effects)
         timeout-minutes: 10
         run: |

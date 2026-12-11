@@ -120,6 +120,41 @@ namespace editor
             return values;
         }
 
+        // The values the game set on the rig @p animator runs: those that differ from the defaults of @p reference
+        // (the rig the game had before the preview, so a default edited to a value the game set does not hide it;
+        // the running rig's own without one). The animator takes its world points into the rig first, so a point
+        // the game set this frame counts at its new place, not the last step's.
+        rig_input_values game_rig_inputs(runtime::animator_component& animator,
+                                         const runtime::animation::rig_graph* reference)
+        {
+            animator.prepare_rig();
+            const runtime::animation::rig_instance* rig = animator.rig();
+            if (rig == nullptr || !rig->is_valid())
+            {
+                return {};
+            }
+            if (reference == nullptr)
+            {
+                return read_rig_inputs(rig, true);
+            }
+            rig_input_values values;
+            const std::vector<runtime::animation::rig_input>& inputs = rig->graph()->inputs;
+            for (std::size_t i = 0; i < inputs.size(); ++i)
+            {
+                const auto found = std::find_if(reference->inputs.begin(),
+                                                reference->inputs.end(),
+                                                [&](const runtime::animation::rig_input& input)
+                                                { return input.name == inputs[i].name; });
+                const runtime::animation::rig_value& fallback =
+                    found != reference->inputs.end() ? found->default_value : inputs[i].default_value;
+                if (!same_value(rig->input(i), fallback))
+                {
+                    values.emplace_back(inputs[i].name, rig->input(i));
+                }
+            }
+            return values;
+        }
+
         // Gives the rig @p animator runs the values of @p values whose input it has, of the same kind: a scalar's
         // and a vector's as they are, a point's (held in the skeleton's model space) as the world position it is
         // now, which the animator keeps and takes into model space before each step.
@@ -297,7 +332,7 @@ namespace editor
                 // lose (a game may set an input only once: AlphaSamples' pointer sets its reach as the robot spawns),
                 // but for those the panel drove, which go back to the values they had as the preview started. Its
                 // springs, if it has any, start again from the pose.
-                rig_input_values values = read_rig_inputs(animator->rig(), true);
+                rig_input_values values = game_rig_inputs(*animator, state.preview_saved.get());
                 std::erase_if(values, [&state](const auto& entry) { return state.driven[entry.first]; });
                 for (const auto& [name, value] : state.preview_saved_inputs)
                 {
@@ -349,7 +384,7 @@ namespace editor
             state.preview_node = target->handle();
             const runtime::animation::rig_instance* current = animator->rig();
             state.preview_saved = current != nullptr ? current->graph() : nullptr;
-            state.preview_saved_inputs = read_rig_inputs(current, true);
+            state.preview_saved_inputs = game_rig_inputs(*animator, nullptr);
             state.driven.clear();
             state.scalars.clear();
             state.vectors.clear();
@@ -363,7 +398,7 @@ namespace editor
             state.previewed_revision != state.checked_revision && !state.document.is_changing())
         {
             // It takes the values the game set on the running rig; the rest take the edited rig's defaults.
-            if (!swap_rig(*animator, state.parsed, read_rig_inputs(animator->rig(), true)))
+            if (!swap_rig(*animator, state.parsed, game_rig_inputs(*animator, state.preview_saved.get())))
             {
                 state.message = "the selected animator has no skeleton for the rig to pose";
             }
@@ -1223,7 +1258,7 @@ namespace editor
             }
             // The preview turned off: the animator runs the game's rig again, with the input values the game set
             // (the orb's place), a point's given back in the world.
-            const rig_input_values game_inputs = read_rig_inputs(animator->rig(), true);
+            const rig_input_values game_inputs = game_rig_inputs(*animator, game_rig.get());
             state.preview = false;
             update_rig_graph_preview();
             const runtime::animation::rig_instance* after = animator->rig();

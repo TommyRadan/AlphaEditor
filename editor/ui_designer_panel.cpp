@@ -278,6 +278,8 @@ namespace editor
             ImGui::TextDisabled("%s", state.message.c_str());
         }
 
+        // Focused, the panel's own history takes Ctrl+Z, Ctrl+Y and Delete from the scene's.
+        claim_edit_shortcuts();
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput)
         {
             const bool ctrl = ImGui::GetIO().KeyCtrl;
