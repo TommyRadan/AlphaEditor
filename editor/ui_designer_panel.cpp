@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -35,9 +36,18 @@
 #include <imgui.h>
 
 #include <core/log.hpp>
+#include <core/os/os.hpp>
+
+#include <assets/asset_database.hpp>
 
 #include <rendering_engine/ui/document.hpp>
 #include <rendering_engine/ui/layout_rect.hpp>
+#include <rendering_engine/ui/stylesheet.hpp>
+#include <runtime/components/ui_document_component.hpp>
+#include <runtime/reflection.hpp>
+#include <runtime/tool.hpp>
+#include <runtime/ui_binding.hpp>
+#include <runtime/ui_reload.hpp>
 
 namespace editor
 {
@@ -104,6 +114,140 @@ namespace editor
                 ImGui::EndCombo();
             }
             return picked;
+        }
+
+        // A declaration of the widget's own, as a choice or typed, set on Enter; a value the engine's reader refuses
+        // goes to @p message.
+        void draw_declaration_field(ui::widget& edited, const layout_property& property, std::string& message)
+        {
+            std::string error;
+            const std::string name{property.property};
+            ImGui::PushID(name.c_str());
+            const std::optional<std::string> current = inline_value(edited, property.property);
+            if (!property.choices.empty())
+            {
+                if (ImGui::BeginCombo(name.c_str(), current.value_or("(unset)").c_str()))
+                {
+                    if (ImGui::Selectable("(unset)", !current.has_value()))
+                    {
+                        clear_inline_value(edited, property.property);
+                    }
+                    for (const std::string_view choice : property.choices)
+                    {
+                        if (ImGui::Selectable(std::string{choice}.c_str(),
+                                              current == std::optional<std::string>{choice}) &&
+                            !set_inline_value(edited, property.property, choice, error))
+                        {
+                            message = error;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            else
+            {
+                std::array<char, 128> typed{};
+                fill(typed, current.value_or(""));
+                if (ImGui::InputTextWithHint(
+                        name.c_str(), "(unset)", typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+                {
+                    if (typed[0] == '\0')
+                    {
+                        clear_inline_value(edited, property.property);
+                    }
+                    else if (!set_inline_value(edited, property.property, typed.data(), error))
+                    {
+                        message = error;
+                    }
+                }
+            }
+            ImGui::PopID();
+        }
+
+        // The shape @p shape names, drawn into the upright box @p box_min to @p box_max (screen points), filled with
+        // @p fill and stroked with @p stroke @p thickness points wide; nothing for no shape. A polygon is filled as a
+        // convex one, which a concave polygon only approximates.
+        void draw_shape(ImDrawList* draw,
+                        const ui::style_shape& shape,
+                        const ImVec2& box_min,
+                        const ImVec2& box_max,
+                        ImU32 fill,
+                        ImU32 stroke,
+                        float thickness)
+        {
+            using shape_kind = ui::style_shape::shape_kind;
+            const ImVec2 centre{(box_min.x + box_max.x) * 0.5f, (box_min.y + box_max.y) * 0.5f};
+            const ImVec2 radius{(box_max.x - box_min.x) * 0.5f, (box_max.y - box_min.y) * 0.5f};
+            const auto at = [&](const math::vec2& fraction) {
+                return ImVec2{box_min.x + fraction.x * (box_max.x - box_min.x),
+                              box_min.y + fraction.y * (box_max.y - box_min.y)};
+            };
+            switch (shape.kind)
+            {
+            case shape_kind::none:
+            case shape_kind::rect:
+                draw->AddRectFilled(box_min, box_max, fill);
+                if (thickness > 0.0f)
+                {
+                    draw->AddRect(box_min, box_max, stroke, 0.0f, 0, thickness);
+                }
+                break;
+            case shape_kind::ellipse:
+                draw->AddEllipseFilled(centre, radius, fill);
+                if (thickness > 0.0f)
+                {
+                    draw->AddEllipse(centre, radius, stroke, 0.0f, 0, thickness);
+                }
+                break;
+            case shape_kind::arc:
+            {
+                // Clockwise from up, as far as the value takes the sweep; drawn as its stroke, a ring's track.
+                constexpr int k_segments = 48;
+                const float sweep = shape.arc_sweep * std::clamp(shape.value, 0.0f, 1.0f);
+                std::vector<ImVec2> points;
+                points.reserve(k_segments + 1);
+                for (int step = 0; step <= k_segments; ++step)
+                {
+                    const float angle = shape.arc_start + sweep * static_cast<float>(step) / k_segments;
+                    points.push_back(
+                        ImVec2{centre.x + std::sin(angle) * radius.x, centre.y - std::cos(angle) * radius.y});
+                }
+                draw->AddPolyline(points.data(),
+                                  static_cast<int>(points.size()),
+                                  thickness > 0.0f ? stroke : fill,
+                                  0,
+                                  std::max(thickness, 2.0f));
+                break;
+            }
+            case shape_kind::line:
+            case shape_kind::polygon:
+            {
+                std::vector<ImVec2> points;
+                points.reserve(shape.points.size());
+                for (const math::vec2& point : shape.points)
+                {
+                    points.push_back(at(point));
+                }
+                if (points.size() < 2)
+                {
+                    break;
+                }
+                const bool closed = shape.kind == shape_kind::polygon;
+                if (closed)
+                {
+                    draw->AddConvexPolyFilled(points.data(), static_cast<int>(points.size()), fill);
+                }
+                if (thickness > 0.0f || !closed)
+                {
+                    draw->AddPolyline(points.data(),
+                                      static_cast<int>(points.size()),
+                                      thickness > 0.0f ? stroke : fill,
+                                      closed ? ImDrawFlags_Closed : 0,
+                                      std::max(thickness, 1.0f));
+                }
+                break;
+            }
+            }
         }
 
         // The corners of @p rect resolved against @p drawable and turned about its pivot, in UI pixels.
@@ -177,7 +321,7 @@ namespace editor
                 if (ImGui::MenuItem("Save", nullptr, false, !design.path().empty()))
                 {
                     std::string error;
-                    state.message = design.save(error) ? "saved " + design.path() : error;
+                    state.message = design.save(error) ? saved_ui_document() : error;
                 }
                 ImGui::EndMenu();
             }
@@ -260,7 +404,7 @@ namespace editor
         if (ImGui::Button("Save As"))
         {
             std::string error;
-            state.message = design.save_as(state.path.data(), error) ? "saved " + design.path() : error;
+            state.message = design.save_as(state.path.data(), error) ? saved_ui_document() : error;
         }
         ImGui::SameLine();
         if (ImGui::Button("Previews"))
@@ -299,6 +443,9 @@ namespace editor
             }
         }
 
+        // The hierarchy, canvas and inspector above the animation timeline.
+        constexpr float k_timeline_height = 230.0f;
+        ImGui::BeginChild("designer", ImVec2{0.0f, -k_timeline_height});
         if (ImGui::BeginTable("ui_designer", 3, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
         {
             ImGui::TableSetupColumn("hierarchy", ImGuiTableColumnFlags_WidthFixed, 220.0f);
@@ -361,10 +508,16 @@ namespace editor
             ImGui::EndChild();
             ImGui::EndTable();
         }
+        ImGui::EndChild();
+        if (ImGui::BeginChild("animations"))
+        {
+            draw_ui_designer_animations();
+        }
+        ImGui::EndChild();
         ImGui::End();
 
         // A change held across frames (a drag, a dragged number) is one undo step, ended once nothing is held.
-        if (!ImGui::IsAnyItemActive() && !state.dragging)
+        if (!ImGui::IsAnyItemActive() && !state.dragging && !state.key_dragging)
         {
             design.settle();
         }
@@ -466,6 +619,406 @@ namespace editor
             }
         }
         return true;
+    }
+
+    void editor_layer::draw_ui_designer_animations()
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        ImGui::SeparatorText("Animations");
+
+        // The animation shown: picked, made, renamed, deleted; its length and whether it loops.
+        const ui::ui_animation* animation = find_animation(design.doc(), state.animation);
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::BeginCombo("##animation", animation != nullptr ? state.animation.c_str() : "(none)"))
+        {
+            for (const ui::ui_animation& each : design.doc().animations)
+            {
+                if (ImGui::Selectable(each.name.c_str(), each.name == state.animation))
+                {
+                    state.animation = each.name;
+                    state.animation_time = 0.0f;
+                    state.selected_track.reset();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("New##animation"))
+        {
+            ui::document& edited = design.modify();
+            const std::string name = unique_animation_name(edited, "animation");
+            edited.animations.push_back(ui::ui_animation{name, 1.0f, false, {}, {}});
+            design.settle();
+            state.animation = name;
+            state.animation_time = 0.0f;
+            state.selected_track.reset();
+            return;
+        }
+        animation = find_animation(design.doc(), state.animation);
+        if (animation == nullptr)
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled(
+                "A document's animations key its widgets' styles over time; the game plays one by name.");
+            state.animation_playing = false;
+            return;
+        }
+        ImGui::SameLine();
+        std::array<char, 64> name{};
+        fill(name, animation->name);
+        ImGui::SetNextItemWidth(120.0f);
+        if (ImGui::InputText("name##animation", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+        {
+            std::string error;
+            ui::document edited = design.doc();
+            if (rename_animation(edited, state.animation, name.data(), error))
+            {
+                design.modify() = std::move(edited);
+                design.settle();
+                state.animation = name.data();
+            }
+            else
+            {
+                state.animation_message = error;
+            }
+            return;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Delete##animation"))
+        {
+            std::erase_if(design.modify().animations,
+                          [&state](const ui::ui_animation& each) { return each.name == state.animation; });
+            design.settle();
+            state.animation.clear();
+            state.selected_track.reset();
+            return;
+        }
+        ImGui::SameLine();
+        float duration = animation->duration;
+        ImGui::SetNextItemWidth(80.0f);
+        if (ImGui::DragFloat("length (s)", &duration, 0.01f, 0.0f, 600.0f, "%.2f"))
+        {
+            find_animation(design.modify(), state.animation)->duration = std::max(duration, 0.0f);
+        }
+        ImGui::SameLine();
+        bool loop = animation->loop;
+        if (ImGui::Checkbox("loop", &loop))
+        {
+            find_animation(design.modify(), state.animation)->loop = loop;
+            design.settle();
+        }
+        animation = find_animation(design.doc(), state.animation);
+        const float length = std::max(animation_length(*animation), 0.01f);
+
+        // The transport: play in the canvas's preview, scrub, and whether the canvas shows the animation at all.
+        if (ImGui::Button(state.animation_playing ? "Pause##animation" : "Play##animation"))
+        {
+            state.animation_playing = !state.animation_playing;
+            if (state.animation_playing && state.animation_time >= length)
+            {
+                state.animation_time = 0.0f;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Stop##animation"))
+        {
+            state.animation_playing = false;
+            state.animation_time = 0.0f;
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderFloat("##time", &state.animation_time, 0.0f, length, "%.2f s");
+        ImGui::SameLine();
+        ImGui::Checkbox("preview in the canvas", &state.animation_preview);
+        if (state.animation_playing)
+        {
+            state.animation_time += ImGui::GetIO().DeltaTime;
+            if (state.animation_time >= length)
+            {
+                state.animation_time = animation->loop ? std::fmod(state.animation_time, length) : length;
+                state.animation_playing = animation->loop;
+            }
+        }
+
+        // Keying: the selected widget's property as the canvas shows it now, at the playhead.
+        const std::span<const std::string_view> properties = ui::transitioned_properties();
+        state.animation_property = std::min(state.animation_property, properties.size() - 1);
+        ImGui::SetNextItemWidth(140.0f);
+        if (ImGui::BeginCombo("##property", std::string{properties[state.animation_property]}.c_str()))
+        {
+            for (std::size_t index = 0; index < properties.size(); ++index)
+            {
+                if (ImGui::Selectable(std::string{properties[index]}.c_str(), index == state.animation_property))
+                {
+                    state.animation_property = index;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        const ui::widget* selected = design.selected();
+        ImGui::BeginDisabled(selected == nullptr);
+        if (ImGui::Button("Key the selected widget"))
+        {
+            key_ui_designer_widget(std::string{properties[state.animation_property]});
+            return;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputTextWithHint("##event", "event name", state.new_event.data(), state.new_event.size());
+        ImGui::SameLine();
+        if (ImGui::Button("Add event") && state.new_event[0] != '\0')
+        {
+            add_event(*find_animation(design.modify(), state.animation), state.animation_time, state.new_event.data());
+            design.settle();
+            state.new_event[0] = '\0';
+            return;
+        }
+        if (!state.animation_message.empty())
+        {
+            ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.35f, 1.0f}, "%s", state.animation_message.c_str());
+        }
+
+        // The timeline: a ruler that scrubs, a row per track with its keys as diamonds and a row of events.
+        constexpr float k_label = 190.0f;
+        constexpr float k_row = 20.0f;
+        const float lane = std::max(ImGui::GetContentRegionAvail().x - k_label - 8.0f, 64.0f);
+        const std::size_t rows = animation->tracks.size() + 2;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("timeline", ImVec2{k_label + lane, k_row * static_cast<float>(rows)});
+        const bool hovered = ImGui::IsItemHovered();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float lane_x = origin.x + k_label;
+        const auto x_of = [&](float time) { return lane_x + time / length * lane; };
+        const auto time_of = [&](float x) { return std::clamp((x - lane_x) / lane * length, 0.0f, length); };
+        const ImVec2 mouse = ImGui::GetMousePos();
+        const int row_under = static_cast<int>(std::floor((mouse.y - origin.y) / k_row));
+
+        // The ruler, every tenth of the length marked.
+        draw->AddRectFilled(
+            ImVec2{lane_x, origin.y}, ImVec2{lane_x + lane, origin.y + k_row}, IM_COL32(40, 44, 52, 255));
+        for (int tick = 0; tick <= 10; ++tick)
+        {
+            const float x = lane_x + lane * static_cast<float>(tick) / 10.0f;
+            draw->AddLine(
+                ImVec2{x, origin.y + k_row * 0.5f}, ImVec2{x, origin.y + k_row}, IM_COL32(150, 150, 160, 255));
+            std::array<char, 16> label{};
+            std::snprintf(label.data(), label.size(), "%.2f", static_cast<double>(length * tick / 10.0f));
+            if (tick < 10)
+            {
+                draw->AddText(ImVec2{x + 2.0f, origin.y}, IM_COL32(150, 150, 160, 255), label.data());
+            }
+        }
+        draw->AddText(ImVec2{origin.x, origin.y}, IM_COL32(200, 200, 200, 255), "time");
+
+        const auto diamond = [&](float x, float y, ImU32 colour)
+        {
+            const float r = 5.0f;
+            draw->AddQuadFilled(ImVec2{x, y - r}, ImVec2{x + r, y}, ImVec2{x, y + r}, ImVec2{x - r, y}, colour);
+        };
+        std::optional<std::size_t> removed_track;
+        for (std::size_t index = 0; index < animation->tracks.size(); ++index)
+        {
+            const ui::ui_animation_track& track = animation->tracks[index];
+            const float y = origin.y + k_row * static_cast<float>(index + 1);
+            const bool known = ui::find_widget(design.doc(), track.widget) != nullptr;
+            draw->AddText(ImVec2{origin.x, y + 2.0f},
+                          known ? IM_COL32(220, 220, 220, 255) : IM_COL32(255, 120, 100, 255),
+                          (track.widget + "." + track.property).c_str());
+            draw->AddLine(
+                ImVec2{lane_x, y + k_row * 0.5f}, ImVec2{lane_x + lane, y + k_row * 0.5f}, IM_COL32(70, 74, 84, 255));
+            for (std::size_t key = 0; key < track.keys.size(); ++key)
+            {
+                const bool chosen = state.selected_track == index && state.selected_key == key;
+                diamond(x_of(track.keys[key].time),
+                        y + k_row * 0.5f,
+                        chosen ? IM_COL32(255, 200, 40, 255) : IM_COL32(120, 190, 255, 255));
+            }
+            if (hovered && row_under == static_cast<int>(index + 1) && mouse.x < lane_x &&
+                ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+            {
+                removed_track = index;
+            }
+        }
+        const float events_y = origin.y + k_row * static_cast<float>(rows - 1);
+        draw->AddText(ImVec2{origin.x, events_y + 2.0f}, IM_COL32(200, 200, 200, 255), "events");
+        for (const ui::ui_animation_event& event : animation->events)
+        {
+            const float x = x_of(event.time);
+            draw->AddTriangleFilled(ImVec2{x - 5.0f, events_y + 2.0f},
+                                    ImVec2{x + 5.0f, events_y + 2.0f},
+                                    ImVec2{x, events_y + 12.0f},
+                                    IM_COL32(120, 220, 120, 255));
+            draw->AddText(ImVec2{x + 6.0f, events_y + 2.0f}, IM_COL32(180, 220, 180, 255), event.name.c_str());
+        }
+        // The playhead.
+        const float head = x_of(std::min(state.animation_time, length));
+        draw->AddLine(ImVec2{head, origin.y},
+                      ImVec2{head, origin.y + k_row * static_cast<float>(rows)},
+                      IM_COL32(255, 90, 90, 255),
+                      2.0f);
+
+        // A click on the ruler scrubs; on a key, selects it, and a drag from there moves it.
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && mouse.x >= lane_x)
+        {
+            if (row_under == 0)
+            {
+                state.animation_scrubbing = true;
+            }
+            else if (row_under >= 1 && static_cast<std::size_t>(row_under) <= animation->tracks.size())
+            {
+                const std::size_t index = static_cast<std::size_t>(row_under - 1);
+                const ui::ui_animation_track& track = animation->tracks[index];
+                state.selected_track.reset();
+                for (std::size_t key = 0; key < track.keys.size(); ++key)
+                {
+                    if (std::abs(x_of(track.keys[key].time) - mouse.x) <= 6.0f)
+                    {
+                        state.selected_track = index;
+                        state.selected_key = key;
+                        state.key_dragging = true;
+                    }
+                }
+            }
+        }
+        if (state.animation_scrubbing)
+        {
+            state.animation_scrubbing = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+            state.animation_time = time_of(mouse.x);
+            state.animation_playing = false;
+        }
+        if (state.key_dragging)
+        {
+            state.key_dragging = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+            if (state.key_dragging && state.selected_track.has_value() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            {
+                ui::ui_animation_track& track =
+                    find_animation(design.modify(), state.animation)->tracks[*state.selected_track];
+                // Snapped to a hundredth of a second unless Alt is held.
+                float time = time_of(mouse.x);
+                if (!ImGui::GetIO().KeyAlt)
+                {
+                    time = std::round(time * 100.0f) / 100.0f;
+                }
+                state.selected_key = move_key(track, state.selected_key, time);
+            }
+        }
+        if (removed_track.has_value())
+        {
+            ui::ui_animation* edited = find_animation(design.modify(), state.animation);
+            edited->tracks.erase(edited->tracks.begin() + static_cast<std::ptrdiff_t>(*removed_track));
+            design.settle();
+            state.selected_track.reset();
+            return;
+        }
+
+        // The selected key: its time, its value and the curve it is eased in along; deleted with its button.
+        animation = find_animation(design.doc(), state.animation);
+        if (!state.selected_track.has_value() || *state.selected_track >= animation->tracks.size() ||
+            state.selected_key >= animation->tracks[*state.selected_track].keys.size())
+        {
+            state.selected_track.reset();
+            ImGui::TextDisabled("Right-click a track's name to remove it; drag a key to move it (Alt: unsnapped).");
+            return;
+        }
+        const ui::ui_animation_track& track = animation->tracks[*state.selected_track];
+        ui::ui_animation_key key = track.keys[state.selected_key];
+        ImGui::Text("%s.%s, key %zu", track.widget.c_str(), track.property.c_str(), state.selected_key + 1);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(80.0f);
+        float time = key.time;
+        const bool moved = ImGui::DragFloat("time##key", &time, 0.01f, 0.0f, 600.0f, "%.2f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(220.0f);
+        const int components = static_cast<int>(property_components(track.property));
+        const bool valued = ImGui::DragScalarN("value##key", ImGuiDataType_Float, key.value.data(), components, 0.01f);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        bool eased = false;
+        if (ImGui::BeginCombo("easing##key", std::string{core::math::easing_name(key.curve)}.c_str()))
+        {
+            for (const core::math::easing curve : easing_curves())
+            {
+                if (ImGui::Selectable(std::string{core::math::easing_name(curve)}.c_str(), curve == key.curve))
+                {
+                    key.curve = curve;
+                    eased = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        const bool deleted = ImGui::Button("Delete key");
+        if (!moved && !valued && !eased && !deleted)
+        {
+            return;
+        }
+        ui::ui_animation_track& edited =
+            find_animation(design.modify(), state.animation)->tracks[*state.selected_track];
+        if (deleted)
+        {
+            edited.keys.erase(edited.keys.begin() + static_cast<std::ptrdiff_t>(state.selected_key));
+            design.settle();
+            state.selected_track.reset();
+            return;
+        }
+        if (valued || eased)
+        {
+            edited.keys[state.selected_key].value = key.value;
+            edited.keys[state.selected_key].curve = key.curve;
+            if (eased)
+            {
+                design.settle();
+            }
+        }
+        if (moved)
+        {
+            state.selected_key = move_key(edited, state.selected_key, time);
+        }
+    }
+
+    void editor_layer::key_ui_designer_widget(const std::string& property)
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        const ui::widget* selected = design.selected();
+        if (selected == nullptr || find_animation(design.doc(), state.animation) == nullptr)
+        {
+            return;
+        }
+        // The value the canvas shows it with now: the animation at the playhead over its styles.
+        const std::vector<const ui::widget*> widgets = ui::document_widgets(design.doc());
+        const auto found = std::find(widgets.begin(), widgets.end(), selected);
+        std::vector<ui::computed_style> styles = preview_styles(design.doc(), state.sheets, {}, 0);
+        styles = animated_styles(
+            design.doc(), std::move(styles), *find_animation(design.doc(), state.animation), state.animation_time);
+        const std::size_t index = static_cast<std::size_t>(found - widgets.begin());
+        const std::optional<ui::style_values> value =
+            index < styles.size() ? ui::style_property_values(styles[index], property) : std::nullopt;
+        if (!value.has_value())
+        {
+            state.animation_message =
+                "'" + property + "' of " + selected->name + " has no value to key (a size in auto?)";
+            return;
+        }
+        const std::string widget = selected->name;
+        std::string error;
+        ui::ui_animation* animation = find_animation(design.modify(), state.animation);
+        ui::ui_animation_track* track = ensure_track(*animation, widget, property, error);
+        if (track == nullptr)
+        {
+            state.animation_message = error;
+            design.settle();
+            return;
+        }
+        // A new key eases in along the curve of the key it follows, linear for the first.
+        const core::math::easing curve = track->keys.empty() ? core::math::easing::linear : track->keys.back().curve;
+        state.selected_key = set_key(*track, state.animation_time, *value, curve);
+        state.selected_track = static_cast<std::size_t>(track - animation->tracks.data());
+        design.settle();
+        state.animation_message.clear();
     }
 
     void editor_layer::draw_ui_designer_previews()
@@ -575,8 +1128,14 @@ namespace editor
         }
         const string_tables* tables =
             state.preview_locale.empty() || !state.tables.has_value() ? nullptr : &*state.tables;
-        const std::vector<ui::computed_style> styles =
+        std::vector<ui::computed_style> styles =
             preview_styles(design.doc(), state.sheets, design.selection(), state.forced_states);
+        // The animation shown in the timeline, at its playhead, over the styles.
+        if (const ui::ui_animation* animation = find_animation(design.doc(), state.animation);
+            animation != nullptr && state.animation_preview)
+        {
+            styles = animated_styles(design.doc(), std::move(styles), *animation, state.animation_time);
+        }
 
         // The previews side by side, each fitted into its share of the space left, under its name.
         const ImVec2 available = ImGui::GetContentRegionAvail();
@@ -667,10 +1226,28 @@ namespace editor
                 switch (entry.source->kind)
                 {
                 case ui::widget_kind::panel:
-                // A shape's outline is the game's to tessellate; the preview shows its box as a panel's.
-                case ui::widget_kind::shape:
                     draw->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], to_imgui(entry.color));
                     break;
+                case ui::widget_kind::shape:
+                {
+                    // Drawn upright in its box: the shape its style names, its border the stroke.
+                    const ui::rect upright = entry.rect.resolve(drawable);
+                    const assets::color stroke = entry.style.border_color.value_or(entry.color);
+                    // Its value, when it has one, is the share of an arc it draws, as the runtime sets it.
+                    ui::style_shape shape = entry.style.shape;
+                    if (entry.source->value.has_value())
+                    {
+                        shape.value = std::clamp(*entry.source->value, 0.0f, 1.0f);
+                    }
+                    draw_shape(draw,
+                               shape,
+                               to_screen(upright.min),
+                               to_screen(upright.max),
+                               to_imgui(entry.color),
+                               to_imgui(stroke),
+                               entry.style.border_width * preview.scale * fit);
+                    break;
+                }
                 case ui::widget_kind::label:
                     // The text as the label sets it: its block's pivot at the label's pivot point.
                     draw_text(*entry.source,
@@ -1008,6 +1585,59 @@ namespace editor
         draw_ui_designer_bindings();
     }
 
+    std::string editor_layer::saved_ui_document()
+    {
+        ui_designer& design = m_ui_designer.design;
+        std::string message = "saved " + design.path();
+        if (m_context == nullptr)
+        {
+            return message;
+        }
+        // The game's live instances of the file take it at once, restyled in place.
+        const runtime::ui_reload_report report = runtime::reload_ui_file(m_context->scenes(), design.path());
+        if (report.documents > 0)
+        {
+            message += ", " + std::to_string(report.documents) + " live instance(s) restyled";
+        }
+        if (report.refused > 0)
+        {
+            message += ", " + std::to_string(report.refused) + " kept until instantiated again (their widgets changed)";
+        }
+        return message;
+    }
+
+    const runtime::ui_view_model* editor_layer::ui_designer_view_model(std::string& source)
+    {
+        ui_designer_state& state = m_ui_designer;
+        // The model a live instance of the document is bound to, while the game runs it.
+        if (m_context != nullptr && !state.design.path().empty())
+        {
+            for (runtime::ui_document_state* live : live_documents(m_context->scenes(), state.design.path()))
+            {
+                if (live->model != nullptr)
+                {
+                    source = "the running game's";
+                    return live->model.get();
+                }
+            }
+        }
+        if (state.view_model_type.empty())
+        {
+            return nullptr;
+        }
+        if (!state.sample.has_value() || state.sample_type != state.view_model_type)
+        {
+            state.sample = make_sample_model(runtime::default_type_registry(), state.view_model_type);
+            state.sample_type = state.view_model_type;
+        }
+        if (!state.sample.has_value())
+        {
+            return nullptr;
+        }
+        source = "a new " + state.view_model_type;
+        return state.sample->model.get();
+    }
+
     void editor_layer::draw_ui_designer_bindings()
     {
         ui_designer_state& state = m_ui_designer;
@@ -1019,6 +1649,59 @@ namespace editor
         }
         ImGui::SeparatorText("Bindings");
         ImGui::TextDisabled("Paths into the view model the game binds the document to; in a row, into its element.");
+
+        // The model the paths are picked from and checked against: the running game's, else a registered type's.
+        std::string model_source;
+        const runtime::ui_view_model* model = ui_designer_view_model(model_source);
+        const bool live_model = model != nullptr && model_source.rfind("the running", 0) == 0;
+        if (!live_model)
+        {
+            ImGui::SetNextItemWidth(-90.0f);
+            if (ImGui::BeginCombo("view model",
+                                  state.view_model_type.empty() ? "(none)" : state.view_model_type.c_str()))
+            {
+                if (ImGui::Selectable("(none)", state.view_model_type.empty()))
+                {
+                    state.view_model_type.clear();
+                }
+                for (const std::string& type : view_model_types(runtime::default_type_registry()))
+                {
+                    if (ImGui::Selectable(type.c_str(), type == state.view_model_type))
+                    {
+                        state.view_model_type = type;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("A registered object type the game makes the document's view model of; a view model "
+                                  "a script builds is read from the running game once it plays the document.");
+        }
+        if (model != nullptr)
+        {
+            ImGui::TextDisabled("Paths picked from %s view model.", model_source.c_str());
+        }
+        // A widget in a collection's rows binds into the row's element: the first element's root, ending in a dot.
+        std::string row_root;
+        {
+            widget_path walked;
+            const widget_path& selection = design.selection();
+            for (std::size_t depth = 0; depth + 1 < selection.size(); ++depth)
+            {
+                walked.push_back(selection[depth]);
+                const ui::widget* ancestor = ui::widget_at(design.doc(), walked);
+                for (const ui::widget_binding& binding :
+                     ancestor != nullptr ? ancestor->bindings : std::vector<ui::widget_binding>{})
+                {
+                    if (binding.property == "items")
+                    {
+                        std::string collection = row_root;
+                        collection += binding.path;
+                        row_root = element_root(collection);
+                        row_root += '.';
+                    }
+                }
+            }
+        }
         // The fields follow the widget's bindings whenever they no longer match them (another widget, an undo).
         const auto refill = [&state](const ui::widget& widget)
         {
@@ -1060,11 +1743,48 @@ namespace editor
                 ImGui::EndCombo();
             }
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(-60.0f);
+            ImGui::SetNextItemWidth(model != nullptr ? -90.0f : -60.0f);
             if (ImGui::InputTextWithHint("##path", "settings.volume", fields.path.data(), fields.path.size()))
             {
                 edited.path = fields.path.data();
                 changed = true;
+            }
+            if (model != nullptr)
+            {
+                // The fields the property takes, picked into the path, relative to the row's element in a row.
+                ImGui::SameLine();
+                if (ImGui::SmallButton("..."))
+                {
+                    ImGui::OpenPopup("fields");
+                }
+                if (ImGui::BeginPopup("fields"))
+                {
+                    const std::string root = row_root.empty() ? std::string{} : row_root.substr(0, row_root.size() - 1);
+                    bool any = false;
+                    for (const model_field& field : list_model_fields(*model, root))
+                    {
+                        if (!property_accepts(edited.property, field.kind))
+                        {
+                            continue;
+                        }
+                        any = true;
+                        const std::string relative = field.path.substr(row_root.size());
+                        const std::string label = std::string(static_cast<std::size_t>(field.depth) * 2, ' ') +
+                                                  relative +
+                                                  (field.value.empty() ? std::string{} : "  = " + field.value);
+                        if (ImGui::Selectable(label.c_str(), relative == edited.path))
+                        {
+                            edited.path = relative;
+                            fill(fields.path, relative);
+                            changed = true;
+                        }
+                    }
+                    if (!any)
+                    {
+                        ImGui::TextDisabled("The view model holds no field %s takes.", edited.property.c_str());
+                    }
+                    ImGui::EndPopup();
+                }
             }
             ImGui::SameLine();
             const bool removed = ImGui::SmallButton("Remove");
@@ -1152,6 +1872,38 @@ namespace editor
         if (!state.binding_message.empty())
         {
             ImGui::TextColored(ImVec4{1.0f, 0.4f, 0.4f, 1.0f}, "%s", state.binding_message.c_str());
+        }
+        // The bindings the model would not apply: the selected widget's in full, the document's counted.
+        if (model != nullptr)
+        {
+            const std::vector<binding_problem> problems = binding_problems(design.doc(), *model);
+            for (const binding_problem& problem : problems)
+            {
+                if (design.selected() != nullptr && problem.widget == design.selected()->name)
+                {
+                    ImGui::TextColored(ImVec4{1.0f, 0.75f, 0.3f, 1.0f},
+                                       "%s: '%s': %s",
+                                       problem.property.c_str(),
+                                       problem.path.c_str(),
+                                       problem.reason.c_str());
+                }
+            }
+            if (!problems.empty())
+            {
+                ImGui::TextDisabled("%zu binding(s) of the document the view model would not apply.", problems.size());
+                if (ImGui::BeginItemTooltip())
+                {
+                    for (const binding_problem& problem : problems)
+                    {
+                        ImGui::Text("%s.%s: '%s': %s",
+                                    problem.widget.c_str(),
+                                    problem.property.c_str(),
+                                    problem.path.c_str(),
+                                    problem.reason.c_str());
+                    }
+                    ImGui::EndTooltip();
+                }
+            }
         }
     }
 
@@ -1805,6 +2557,11 @@ namespace editor
             design.select(card);
             return;
         }
+        if (step > 4)
+        {
+            rehearse_ui_bindings(step - 4);
+            return;
+        }
         if (step != 4)
         {
             return;
@@ -1848,6 +2605,236 @@ namespace editor
         state.previews = {preview_presets()[0]};
         state.preview_locale.clear();
         LOG_INF("editor: UI preview rehearsal: every edit undone");
+    }
+
+    void editor_layer::rehearse_ui_bindings(int step)
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        if (m_context == nullptr)
+        {
+            LOG_ERR("editor: the UI binding rehearsal needs the standalone editor");
+            state.style_rehearsal_frame = -1;
+            return;
+        }
+        const std::filesystem::path file = m_context->asset_database().root() / core::os::utf8_path(design.path());
+        // A failure after the save puts the file back as it was, so the run leaves the content as it found it.
+        const auto fail = [&state, &file](const std::string& message)
+        {
+            LOG_ERR("editor: the UI binding rehearsal %s", message.c_str());
+            if (!state.rehearsal_original.empty())
+            {
+                core::os::write_file(file, state.rehearsal_original.data(), state.rehearsal_original.size());
+                state.rehearsal_original.clear();
+            }
+            state.style_rehearsal_frame = -1;
+        };
+        constexpr int k_play = 1;
+        constexpr int k_check = 40;
+        constexpr int k_restyled = 43;
+        constexpr int k_restored = 46;
+        if (step == k_play)
+        {
+            // The file as it is, put back once the rehearsal has saved over it; then the game plays the document.
+            if (!core::os::read_text_file(file, state.rehearsal_original))
+            {
+                fail("could not read " + design.path());
+                return;
+            }
+            start_play();
+            return;
+        }
+        // The live instances of the document, restyled in place by a save; the card's opacity in each.
+        const auto card_opacities = [this, &design]()
+        {
+            std::vector<float> out;
+            for (runtime::ui_document_state* live : live_documents(m_context->scenes(), design.path()))
+            {
+                if (const runtime::ui_document_state::widget_entry* card = live->find("panel"))
+                {
+                    out.push_back(card->target.opacity);
+                }
+            }
+            return out;
+        };
+        if (step == k_check)
+        {
+            std::string source;
+            const runtime::ui_view_model* model = ui_designer_view_model(source);
+            if (model == nullptr || source.rfind("the running", 0) != 0)
+            {
+                fail("found no view model of the running game's instance of " + design.path());
+                return;
+            }
+            const std::vector<model_field> fields = list_model_fields(*model);
+            std::string listed;
+            for (const model_field& field : fields)
+            {
+                listed += (listed.empty() ? "" : ", ") + field.path;
+            }
+            const std::vector<binding_problem> problems = binding_problems(design.doc(), *model);
+            const bool volume =
+                std::any_of(fields.begin(),
+                            fields.end(),
+                            [](const model_field& field)
+                            { return field.path == "audio.volume" && field.kind == model_value::number; });
+            LOG_INF("editor: UI binding rehearsal: the running game's view model lists %s; %zu binding(s) it would "
+                    "not apply",
+                    listed.c_str(),
+                    problems.size());
+            if (!volume || !problems.empty())
+            {
+                fail("did not list audio.volume as a number, or found bindings the model would not apply");
+                return;
+            }
+            // A save while it plays: the card made half transparent, which the live instances take in place.
+            std::string error;
+            if (!set_inline_value(*ui::widget_at(design.modify(), widget_path{0}), "opacity", "0.5", error))
+            {
+                fail("could not set the card's opacity: " + error);
+                return;
+            }
+            design.settle();
+            state.message = design.save(error) ? saved_ui_document() : error;
+            LOG_INF("editor: UI binding rehearsal: %s", state.message.c_str());
+            return;
+        }
+        if (step == k_restyled)
+        {
+            const std::vector<float> opacities = card_opacities();
+            if (opacities.empty() || !std::all_of(opacities.begin(),
+                                                  opacities.end(),
+                                                  [](float value) { return std::abs(value - 0.5f) < 1e-4f; }))
+            {
+                fail("did not restyle the running game's instances in place after the save");
+                return;
+            }
+            // The file put back as it was, and reloaded into the game; the edit undone in the designer.
+            if (!core::os::write_file(file, state.rehearsal_original.data(), state.rehearsal_original.size()))
+            {
+                fail("could not put " + design.path() + " back");
+                return;
+            }
+            runtime::reload_ui_file(m_context->scenes(), design.path());
+            design.undo();
+            return;
+        }
+        if (step == k_restored)
+        {
+            const std::vector<float> opacities = card_opacities();
+            std::string now;
+            core::os::read_text_file(file, now);
+            const bool restored =
+                !opacities.empty() && std::all_of(opacities.begin(),
+                                                  opacities.end(),
+                                                  [](float value) { return std::abs(value - 0.5f) > 1e-4f; });
+            LOG_INF("editor: UI binding rehearsal: %zu live instance(s) restyled at an opacity of 0.5 by the save and "
+                    "back to %.2f by the file put back",
+                    opacities.size(),
+                    opacities.empty() ? 0.0 : static_cast<double>(opacities.front()));
+            stop_play();
+            const bool unchanged = now == state.rehearsal_original;
+            state.rehearsal_original.clear();
+            if (!restored || !unchanged)
+            {
+                fail("did not restyle the instances back, or put the file back as it was");
+                return;
+            }
+            LOG_INF("editor: UI binding rehearsal: the document saved, reloaded live and put back");
+            return;
+        }
+        if (step > k_restored)
+        {
+            rehearse_ui_animations(step - k_restored);
+        }
+    }
+
+    void editor_layer::rehearse_ui_animations(int step)
+    {
+        ui_designer_state& state = m_ui_designer;
+        ui_designer& design = state.design;
+        const auto fail = [&state](const std::string& message)
+        {
+            LOG_ERR("editor: the UI animation rehearsal %s", message.c_str());
+            state.style_rehearsal_frame = -1;
+        };
+        const widget_path card{0};
+        if (step == 2)
+        {
+            // An animation of the card fading in and rising: each property keyed as it stands at the end, then its
+            // start key set, and an event at the end.
+            ui::document& edited = design.modify();
+            state.animation = unique_animation_name(edited, "open");
+            edited.animations.push_back(ui::ui_animation{state.animation, 0.4f, false, {}, {}});
+            design.settle();
+            design.select(card);
+            state.animation_time = 0.4f;
+            key_ui_designer_widget("opacity");
+            key_ui_designer_widget("translate");
+            ui::ui_animation* animation = find_animation(design.modify(), state.animation);
+            const std::string widget = ui::widget_at(design.doc(), card)->name;
+            ui::ui_animation_track* fade = find_track(*animation, widget, "opacity");
+            ui::ui_animation_track* rise = find_track(*animation, widget, "translate");
+            if (fade == nullptr || rise == nullptr || fade->keys.size() != 1 || rise->keys.size() != 1)
+            {
+                design.settle();
+                fail("did not key the card's opacity and translation");
+                return;
+            }
+            fade->keys[0].curve = core::math::easing::out_cubic;
+            set_key(*fade, 0.0f, ui::style_values{0.0f, 0.0f, 0.0f, 0.0f}, core::math::easing::linear);
+            set_key(*rise, 0.0f, ui::style_values{0.0f, 40.0f, 0.0f, 0.0f}, core::math::easing::linear);
+            add_event(*animation, 0.4f, "shown");
+            design.settle();
+            state.animation_time = 0.2f;
+            return;
+        }
+        if (step != 5)
+        {
+            return;
+        }
+        // The canvas has previewed it at the playhead: what it shows, as the engine samples the tracks.
+        const ui::ui_animation* animation = find_animation(design.doc(), state.animation);
+        const std::vector<ui::computed_style> styles =
+            animated_styles(design.doc(), preview_styles(design.doc(), state.sheets, {}, 0), *animation, 0.2f);
+        const std::string widget = ui::widget_at(design.doc(), card)->name;
+        const ui::ui_animation_track* fade = nullptr;
+        for (const ui::ui_animation_track& track : animation->tracks)
+        {
+            fade = track.widget == widget && track.property == "opacity" ? &track : fade;
+        }
+        const std::optional<ui::style_values> sampled =
+            fade != nullptr ? ui::sample_track(*fade, 0.2f) : std::optional<ui::style_values>{};
+        std::string error;
+        const std::optional<ui::document> read = ui::parse_document(ui::serialize_document(design.doc()), error);
+        const bool round_trip = read.has_value() && find_animation(*read, state.animation) != nullptr &&
+                                *find_animation(*read, state.animation) == *animation;
+        LOG_INF("editor: UI animation rehearsal: '%s' with %zu tracks and %zu event(s), the card at an opacity of %.3f "
+                "and %.1f px down at 0.2 s, read back %s",
+                state.animation.c_str(),
+                animation->tracks.size(),
+                animation->events.size(),
+                static_cast<double>(styles[0].opacity),
+                static_cast<double>(styles[0].translate_y),
+                round_trip ? "the same" : "differently");
+        if (!sampled.has_value() || std::abs(styles[0].opacity - (*sampled)[0]) > 1e-5f || styles[0].opacity <= 0.0f ||
+            styles[0].opacity >= 1.0f || std::abs(styles[0].translate_y - 20.0f) > 1e-3f || !round_trip)
+        {
+            fail("did not preview the card as the engine samples the animation, or read it back differently");
+            return;
+        }
+        while (design.can_undo())
+        {
+            design.undo();
+        }
+        if (!design.doc().animations.empty())
+        {
+            fail("did not undo the animation");
+            return;
+        }
+        state.animation.clear();
+        state.selected_track.reset();
+        LOG_INF("editor: UI animation rehearsal: every edit undone");
         state.style_rehearsal_frame = -1;
     }
 
@@ -1884,6 +2871,18 @@ namespace editor
         };
         if (type == kind::group || type == kind::panel)
         {
+            text_field("tooltip", edited.tooltip);
+            return;
+        }
+        if (type == kind::shape)
+        {
+            // The shape it draws, as its own declarations; its value is a shape-value an arc takes.
+            ImGui::SeparatorText("shape");
+            for (const layout_property& property : shape_properties())
+            {
+                draw_declaration_field(edited, property, state.style_message);
+            }
+            optional_float("value", edited.value, 1.0f);
             text_field("tooltip", edited.tooltip);
             return;
         }
@@ -1980,7 +2979,6 @@ namespace editor
         }
         const std::optional<std::string> display = inline_value(edited, "display");
         using scope = layout_property::scope;
-        std::string error;
         bool item_heading = false;
         for (const layout_property& property : layout_properties())
         {
@@ -1996,47 +2994,7 @@ namespace editor
                 ImGui::SeparatorText("In its parent's layout");
                 item_heading = true;
             }
-            const std::string name{property.property};
-            ImGui::PushID(name.c_str());
-            const std::optional<std::string> current = inline_value(edited, property.property);
-            if (!property.choices.empty())
-            {
-                if (ImGui::BeginCombo(name.c_str(), current.value_or("(unset)").c_str()))
-                {
-                    if (ImGui::Selectable("(unset)", !current.has_value()))
-                    {
-                        clear_inline_value(edited, property.property);
-                    }
-                    for (const std::string_view choice : property.choices)
-                    {
-                        if (ImGui::Selectable(std::string{choice}.c_str(),
-                                              current == std::optional<std::string>{choice}) &&
-                            !set_inline_value(edited, property.property, choice, error))
-                        {
-                            state.style_message = error;
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-            }
-            else
-            {
-                std::array<char, 128> typed{};
-                fill(typed, current.value_or(""));
-                if (ImGui::InputTextWithHint(
-                        name.c_str(), "(unset)", typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue))
-                {
-                    if (typed[0] == '\0')
-                    {
-                        clear_inline_value(edited, property.property);
-                    }
-                    else if (!set_inline_value(edited, property.property, typed.data(), error))
-                    {
-                        state.style_message = error;
-                    }
-                }
-            }
-            ImGui::PopID();
+            draw_declaration_field(edited, property, state.style_message);
         }
         if (!state.style_message.empty())
         {

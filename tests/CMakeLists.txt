@@ -34,8 +34,10 @@ target_sources(alpha_editor_tests PRIVATE
     editor/scene_files_tests.cpp
     editor/terrain_editing_tests.cpp
     editor/ui_designer_tests.cpp
+    editor/ui_animation_editing_tests.cpp
     editor/ui_inspector_tests.cpp
     editor/ui_preview_tests.cpp
+    editor/ui_view_models_tests.cpp
     editor/ui_style_editing_tests.cpp
     editor/viewport_mapping_tests.cpp
     editor/sequence_document_tests.cpp
