@@ -37,6 +37,7 @@ target_sources(alpha_editor_tests PRIVATE
     editor/ui_preview_tests.cpp
     editor/ui_style_editing_tests.cpp
     editor/viewport_mapping_tests.cpp
+    editor/world_map_tests.cpp
     editor/sequence_document_tests.cpp
     editor/sound_document_tests.cpp
     editor/state_tree_document_tests.cpp

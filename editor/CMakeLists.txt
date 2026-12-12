@@ -114,6 +114,9 @@ target_sources(alpha_editor PRIVATE
     visual_script_document.cpp
     visual_script_document.hpp
     visual_script_panel.cpp
+    world_map.cpp
+    world_map.hpp
+    world_panel.cpp
 )
 
 # The editor's runners: the entry points of an executable that adds one

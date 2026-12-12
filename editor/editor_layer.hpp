@@ -60,6 +60,7 @@
 #include <editor/ui_style_editing.hpp>
 #include <editor/viewport_mapping.hpp>
 #include <editor/visual_script_document.hpp>
+#include <editor/world_map.hpp>
 #include <rendering_engine/gpu/handle.hpp>
 #include <rendering_engine/gpu/overlay_renderer.hpp>
 #include <runtime/node_handle.hpp>
@@ -629,6 +630,26 @@ namespace editor
         std::string message;
     };
 
+    /** @brief The World panel: the world it shows, its map, how the map is looked at and the cell selected. */
+    struct world_panel_state
+    {
+        // The world file shown, as the content names it; empty for the world the streamer streams.
+        std::string path;
+        // Whether a world was chosen in the panel, which keeps it even when another starts streaming.
+        bool chosen{false};
+        // The world file the map was read from, so it is read again only when another is chosen.
+        std::optional<std::string> loaded_path;
+        world_map map;
+        map_view view;
+        // Set when the view is to fit the whole map at the next frame.
+        bool fit{true};
+        // The grid shown, or every grid.
+        std::optional<std::size_t> grid;
+        std::optional<std::size_t> selected;
+        // Why no map is shown.
+        std::string message;
+    };
+
     /** @brief The Derived Data panel: the counts its Reset read, the local store's size and when it was measured. */
     struct derived_data_state
     {
@@ -861,6 +882,7 @@ namespace editor
         bool project_settings{false};
         bool lighting{false};
         bool terrain{false};
+        bool world{false};
     };
 
     /**
@@ -1494,6 +1516,9 @@ namespace editor
 
         // derived_data_panel.cpp
         void draw_derived_data_window();
+
+        // world_panel.cpp
+        void draw_world_window();
         // With ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL set: shows the panel, then logs what it shows and fails the
         // run when there is no cache or the project's loads made no lookup.
         void rehearse_derived_data();
@@ -1591,6 +1616,7 @@ namespace editor
         gizmo_state m_gizmo;
         console_state m_console;
         derived_data_state m_derived_data;
+        world_panel_state m_world;
         state_tree_panel_state m_state_tree;
         inspector_state m_inspector;
         profiler_state m_profiler;
