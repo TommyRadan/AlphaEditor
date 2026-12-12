@@ -696,6 +696,7 @@ namespace editor
                 case ui::widget_kind::dropdown:
                 case ui::widget_kind::dialog:
                 case ui::widget_kind::text_field:
+                case ui::widget_kind::shape:
                 {
                     // An interactive widget's parts are the game's to draw; the preview shows its box in its
                     // colour, outlined, with its text, if any, centred in it.

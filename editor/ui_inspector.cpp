@@ -113,6 +113,11 @@ namespace editor
         case kind::image:
             entry.rect.size = core::math::vec2{64.0f, 64.0f};
             break;
+        case kind::shape:
+            // A shape fills up to its value, all of it by default.
+            entry.value = 1.0f;
+            entry.rect.size = core::math::vec2{64.0f, 64.0f};
+            break;
         case kind::text_field:
             entry.placeholder = "Type here";
             entry.rect.size = core::math::vec2{200.0f, 32.0f};
