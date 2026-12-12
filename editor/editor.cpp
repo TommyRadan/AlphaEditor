@@ -461,6 +461,7 @@ namespace editor
         draw_scene_window();
         draw_memory_window();
         draw_derived_data_window();
+        draw_world_window();
         draw_settings_window();
         draw_post_window();
         draw_helpers_window();
