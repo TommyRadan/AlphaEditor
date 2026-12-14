@@ -440,14 +440,18 @@ namespace editor
             else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
             {
                 // The timeline's selected key, when the timeline has the focus; else the selected widget.
-                ui::ui_animation* animation = find_animation(design.doc(), state.animation) != nullptr &&
-                                                      state.timeline_focused && state.selected_track.has_value()
-                                                  ? find_animation(design.modify(), state.animation)
-                                                  : nullptr;
-                if (animation != nullptr)
+                const ui::ui_animation* shown = find_animation(design.doc(), state.animation);
+                if (shown != nullptr && state.timeline_focused && state.selected_track.has_value())
                 {
-                    remove_key(*animation, *state.selected_track, state.selected_key);
-                    design.settle();
+                    // A selection the document no longer holds removes nothing, and leaves no step.
+                    if (*state.selected_track < shown->tracks.size() &&
+                        state.selected_key < shown->tracks[*state.selected_track].keys.size())
+                    {
+                        remove_key(*find_animation(design.modify(), state.animation),
+                                   *state.selected_track,
+                                   state.selected_key);
+                        design.settle();
+                    }
                     state.selected_track.reset();
                 }
                 else
@@ -729,6 +733,8 @@ namespace editor
         }
         animation = find_animation(design.doc(), state.animation);
         const float length = std::max(animation_length(*animation), 0.01f);
+        // The playhead stays within the length however it changed (a drag, an undo, another document).
+        state.animation_time = std::clamp(state.animation_time, 0.0f, length);
 
         // The transport: play in the canvas's preview, scrub, and whether the canvas shows the animation at all.
         if (ImGui::Button(state.animation_playing ? "Pause##animation" : "Play##animation"))
@@ -791,7 +797,8 @@ namespace editor
         ImGui::SameLine();
         if (ImGui::Button("Add event") && state.new_event[0] != '\0')
         {
-            add_event(*find_animation(design.modify(), state.animation), state.animation_time, state.new_event.data());
+            ui::ui_animation& edited = *find_animation(design.modify(), state.animation);
+            add_event(edited, state.animation_time, state.new_event.data());
             design.settle();
             state.new_event[0] = '\0';
             return;
@@ -805,7 +812,7 @@ namespace editor
         // a key ends with the button that drove it.
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive())
         {
-            state.key_move_track.reset();
+            state.key_moving.reset();
         }
         constexpr float k_label = 190.0f;
         constexpr float k_row = 20.0f;
@@ -907,6 +914,7 @@ namespace editor
                     {
                         state.selected_track = index;
                         state.selected_key = key;
+                        state.key_moving.reset();
                         state.key_dragging = true;
                     }
                 }
@@ -1019,15 +1027,13 @@ namespace editor
         {
             return;
         }
-        if (!state.key_move_track.has_value())
+        // A move of the key selected now: one left from a key of another track is not carried over to it.
+        if (!state.key_moving.has_value() || state.key_moving->track != *state.selected_track)
         {
-            state.key_move_track = shown->tracks[*state.selected_track];
-            state.key_move_index = state.selected_key;
+            state.key_moving =
+                key_move{*state.selected_track, shown->tracks[*state.selected_track], state.selected_key};
         }
-        ui::ui_animation* animation = find_animation(design.modify(), state.animation);
-        ui::ui_animation_track& track = animation->tracks[*state.selected_track];
-        track = *state.key_move_track;
-        state.selected_key = move_key(track, state.key_move_index, clamp_to_animation(*animation, time));
+        state.selected_key = apply_key_move(*find_animation(design.modify(), state.animation), *state.key_moving, time);
     }
 
     std::vector<ui::computed_style> editor_layer::ui_designer_canvas_styles()
