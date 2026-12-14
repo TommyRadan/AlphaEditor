@@ -131,7 +131,10 @@ namespace editor
         }
         // The player keeps the container while an instance plays it, and the panel keeps it while it auditions.
         state.audition_container = std::make_shared<const assets::sound_container>(std::move(*container));
-        state.audition = player->play(state.audition_container, core::audio_play_params{}, controls);
+        // An audition plays at real time while the game's clock is held (edit mode, a paused game), its delays too.
+        core::audio_play_params params;
+        params.unscaled = true;
+        state.audition = player->play(state.audition_container, params, controls);
         state.message = state.audition.valid() ? "auditioning"
                                                : "the sound started nothing (a switch with no "
                                                  "case for its value, or clips that did not load)";

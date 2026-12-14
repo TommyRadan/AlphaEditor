@@ -18,6 +18,9 @@ target_sources(alpha_editor PRIVATE
     asset_files.cpp
     asset_files.hpp
     asset_placement.cpp
+    audio_graph_document.cpp
+    audio_graph_document.hpp
+    audio_graph_panel.cpp
     ai_debugger_panel.cpp
     ai_debugger_view.cpp
     ai_debugger_view.hpp
