@@ -211,13 +211,23 @@ namespace editor
 
     float clamp_to_animation(const ui::ui_animation& animation, float time)
     {
-        time = std::max(time, 0.0f);
-        return animation.duration > 0.0f ? std::min(time, animation.duration) : time;
+        return std::clamp(time, 0.0f, std::max(animation.duration, 0.0f));
+    }
+
+    std::size_t apply_key_move(ui::ui_animation& animation, const key_move& move, float time)
+    {
+        if (move.track >= animation.tracks.size())
+        {
+            return move.index;
+        }
+        ui::ui_animation_track& track = animation.tracks[move.track];
+        track = move.found;
+        return move_key(track, move.index, clamp_to_animation(animation, time));
     }
 
     std::size_t add_event(ui::ui_animation& animation, float time, std::string name)
     {
-        time = std::max(time, 0.0f);
+        time = clamp_to_animation(animation, time);
         const auto at =
             std::upper_bound(animation.events.begin(),
                              animation.events.end(),

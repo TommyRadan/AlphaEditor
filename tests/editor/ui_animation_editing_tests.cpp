@@ -65,9 +65,12 @@ TEST_CASE("ui animation editing: keys kept in time order, replaced at the same t
     CHECK(track->keys.size() == 2);
     CHECK(track->keys[0].value[0] == doctest::Approx(0.6f));
 
+    animation.duration = 1.0f;
     CHECK(editor::add_event(animation, 0.4f, "shown") == 0);
     CHECK(editor::add_event(animation, 0.1f, "started") == 0);
     CHECK(animation.events[1].name == "shown");
+    // With no duration of its own, it lasts to its last key or event.
+    animation.duration = 0.0f;
     CHECK(editor::animation_length(animation) == doctest::Approx(0.4f));
     animation.duration = 2.0f;
     CHECK(editor::animation_length(animation) == doctest::Approx(2.0f));
@@ -165,8 +168,31 @@ TEST_CASE("ui animation editing: keys removed with their emptied track, and time
     CHECK(editor::set_animation_length(animation, 2.0f) == doctest::Approx(2.0f));
     CHECK(editor::clamp_to_animation(animation, 5.0f) == doctest::Approx(2.0f));
     CHECK(editor::clamp_to_animation(animation, -1.0f) == doctest::Approx(0.0f));
+    // An animation of no length takes a key or an event at its start only.
     animation.duration = 0.0f;
-    CHECK(editor::clamp_to_animation(animation, 5.0f) == doctest::Approx(5.0f));
+    CHECK(editor::clamp_to_animation(animation, 5.0f) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("ui animation editing: an event added at a playhead past a shortened length lands within it, and saves")
+{
+    const tests::temporary_directory directory;
+    const std::string path = core::os::path_to_utf8(directory.path() / "menu.ui.json");
+    editor::ui_designer design;
+    design.modify() = menu();
+    design.modify().animations.push_back(ui::ui_animation{"intro", 2.0f, false, {}, {}});
+    design.settle();
+
+    // The playhead at 1.8 s, the length dragged down to 1 s, then an event added where the playhead was.
+    const float playhead = 1.8f;
+    ui::ui_animation& animation = design.modify().animations[0];
+    CHECK(editor::set_animation_length(animation, 1.0f) == doctest::Approx(1.0f));
+    editor::add_event(animation, playhead, "shown");
+    design.settle();
+    REQUIRE(design.doc().animations[0].events.size() == 1);
+    CHECK(design.doc().animations[0].events[0].time == doctest::Approx(1.0f));
+    std::string error;
+    INFO(error);
+    CHECK(design.save_as(path, error));
 }
 
 TEST_CASE("ui animation editing: a key moved from where its move began keeps the keys it passes over")
@@ -175,19 +201,34 @@ TEST_CASE("ui animation editing: a key moved from where its move began keeps the
     editor::set_key(track, 0.0f, one(0.0f), easing::linear);
     editor::set_key(track, 0.5f, one(0.5f), easing::linear);
     editor::set_key(track, 1.0f, one(1.0f), easing::linear);
+    ui::ui_animation animation{"intro", 2.0f, false, {track, ui::ui_animation_track{"title", "scale", {}}}, {}};
+    editor::set_key(animation.tracks[1], 0.3f, one(2.0f), easing::linear);
+    const ui::ui_animation_track other = animation.tracks[1];
     // Each step of a drag places the key in the track as the drag found it, so crossing 0.5 keeps that key.
-    const ui::ui_animation_track found = track;
+    const editor::key_move move{0, track, 0};
     std::size_t at = 0;
     for (const float time : {0.25f, 0.5f, 0.75f})
     {
-        track = found;
-        at = editor::move_key(track, 0, time);
+        at = editor::apply_key_move(animation, move, time);
     }
+    track = animation.tracks[0];
     REQUIRE(track.keys.size() == 3);
     CHECK(at == 1);
     CHECK(track.keys[0].time == doctest::Approx(0.5f));
     CHECK(track.keys[1].time == doctest::Approx(0.75f));
     CHECK(track.keys[1].value[0] == doctest::Approx(0.0f));
+
+    // Dropped on another key's time, it takes that key's place; past the length, it stays at the end.
+    at = editor::apply_key_move(animation, move, 1.0f);
+    REQUIRE(animation.tracks[0].keys.size() == 2);
+    CHECK(at == 1);
+    CHECK(animation.tracks[0].keys[1].value[0] == doctest::Approx(0.0f));
+    at = editor::apply_key_move(animation, move, 5.0f);
+    CHECK(animation.tracks[0].keys[at].time == doctest::Approx(2.0f));
+    // The move writes only the track it began on, whatever track is selected meanwhile.
+    CHECK(animation.tracks[1] == other);
+    CHECK(editor::apply_key_move(animation, editor::key_move{7, track, 0}, 0.5f) == 0);
+    CHECK(animation.tracks[1] == other);
 }
 
 TEST_CASE("ui animation editing: a document the engine would not read is not saved")

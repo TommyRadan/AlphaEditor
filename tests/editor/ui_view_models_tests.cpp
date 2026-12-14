@@ -193,7 +193,8 @@ TEST_CASE("ui view models: a binding picked from a model's fields in a row is re
     CHECK(choices[1].path == "name");
     CHECK(editor::binding_choices(model, "items", row_root).empty());
 
-    // The path picked is the binding's, which the document saves and reads back, and the model applies.
+    // The path picked is the binding's, which the document saves and reads back, and the model finds no binding
+    // it would not apply.
     ui::widget_binding text;
     text.property = "text";
     text.path = choices[1].path;

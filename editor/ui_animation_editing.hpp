@@ -107,9 +107,41 @@ namespace editor
      *        before them). @return The duration set.
      */
     float set_animation_length(rendering_engine::ui::ui_animation& animation, float length);
-    /** @brief @p time kept within @p animation: from zero to its duration, when it names one. */
+    /**
+     * @brief @p time kept within @p animation: from zero to its duration
+     *        (zero for an animation of no length, which must be lengthened
+     *        before it takes a key or an event past its start).
+     */
     float clamp_to_animation(const rendering_engine::ui::ui_animation& animation, float time);
-    /** @brief Adds an event named @p name at @p time to @p animation, in time order. @return Its index. */
+
+    /**
+     * @brief A key being moved: which track of its animation it is on, that
+     *        track as the move found it and the key's index there. Each step
+     *        of the move places the key from them (@ref apply_key_move), so
+     *        a key it passes over stays. A move of a key on another track is
+     *        another move.
+     */
+    struct key_move
+    {
+        std::size_t track{0};
+        rendering_engine::ui::ui_animation_track found;
+        std::size_t index{0};
+    };
+
+    /**
+     * @brief Puts the track of @p animation that @p move is on back as the
+     *        move found it and moves the key to @p time there (kept within
+     *        the animation, @ref clamp_to_animation; onto another key's time,
+     *        it replaces that key); no other track changes.
+     * @return The key's index now; @p move's index, changing nothing, when
+     *         @p animation has no such track.
+     */
+    std::size_t apply_key_move(rendering_engine::ui::ui_animation& animation, const key_move& move, float time);
+    /**
+     * @brief Adds an event named @p name at @p time, kept within the
+     *        animation (@ref clamp_to_animation), to @p animation, in time
+     *        order. @return Its index.
+     */
     std::size_t add_event(rendering_engine::ui::ui_animation& animation, float time, std::string name);
 
     /** @brief Points every track of @p doc's animations on the widget @p from at @p to. @return How many. */

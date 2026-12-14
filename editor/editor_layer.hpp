@@ -329,8 +329,7 @@ namespace editor
         std::string animation_message;
         // A key being moved, by the timeline or the inspector's time: its track as it was when the move began and
         // the key's index there, each step of the move placed from them, so passing over another key keeps it.
-        std::optional<rendering_engine::ui::ui_animation_track> key_move_track;
-        std::size_t key_move_index{0};
+        std::optional<key_move> key_moving;
         // Whether the timeline, not the hierarchy, canvas or inspector, had the focus: Delete then removes the key.
         bool timeline_focused{false};
         // Whether the canvas outlines groups and labels' boxes.
