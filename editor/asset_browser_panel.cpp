@@ -392,6 +392,10 @@ namespace editor
         {
             open_rig_graph(entry.path);
         }
+        if (entry.importer == "audio_graph" && ImGui::MenuItem("Open in the Audio Graph panel"))
+        {
+            open_audio_graph(entry.path);
+        }
         if (entry.importer == "state_tree" && ImGui::MenuItem("Open in the State Tree panel"))
         {
             open_state_tree(entry.path);
@@ -478,6 +482,10 @@ namespace editor
                 else if (entry.importer == "rig_graph")
                 {
                     open_rig_graph(entry.path);
+                }
+                else if (entry.importer == "audio_graph")
+                {
+                    open_audio_graph(entry.path);
                 }
                 else if (entry.importer == "state_tree")
                 {
