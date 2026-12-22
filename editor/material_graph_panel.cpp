@@ -28,8 +28,9 @@
  * material draws the edit. The sphere, its camera and a light stand on a
  * stage of the editor's scene far below it, like the Assets panel's
  * thumbnails, and the camera renders into a render texture the panel shows;
- * on request a standard material of the graph's defaults is drawn on a stage
- * beside it, for comparison.
+ * on request a standard material of the graph's defaults is drawn beside it,
+ * for comparison, by a view of its own on the same stage
+ * (material_preview_stage.hpp).
  */
 
 #ifdef ALPHAENGINE_HAS_IMGUI
@@ -57,19 +58,15 @@
 #include <assets/mesh_generators.hpp>
 #include <core/os/os.hpp>
 #include <core/vfs/vfs.hpp>
-#include <rendering_engine/camera/perspective_camera.hpp>
+#include <editor/material_preview_stage.hpp>
 #include <rendering_engine/gpu/device.hpp>
 #include <rendering_engine/gpu/texture.hpp>
-#include <rendering_engine/lighting/point_light.hpp>
 #include <rendering_engine/material_library.hpp>
 #include <rendering_engine/materials/material.hpp>
 #include <rendering_engine/materials/standard_material.hpp>
 #include <rendering_engine/render_texture.hpp>
 #include <rendering_engine/renderer.hpp>
 #include <rendering_engine/resources/asset_cache.hpp>
-#include <runtime/components/camera_component.hpp>
-#include <runtime/components/light_component.hpp>
-#include <runtime/components/mesh_component.hpp>
 #include <runtime/engine.hpp>
 #include <runtime/node.hpp>
 #include <runtime/scene.hpp>
@@ -86,17 +83,14 @@ namespace editor
         constexpr const char* k_preview_name = "editor_material_preview";
         // The side of the preview's render textures, in pixels.
         constexpr uint32_t k_preview_size = 256;
-        // Where the preview's stages stand: far below the scene, beside the thumbnails' stage, and a light's reach
-        // apart from each other.
-        constexpr math::vec3 k_stage_position{1000.0f, 0.0f, -100000.0f};
-        constexpr math::vec3 k_reference_offset{50.0f, 0.0f, 0.0f};
         // The canvas's node boxes, in points.
         constexpr float k_node_width = 190.0f;
         constexpr float k_title_height = 22.0f;
         constexpr float k_row_height = 20.0f;
         constexpr float k_pin_radius = 5.0f;
-        // Frames the rehearsal lets the preview settle before it looks at it, and how long it waits for an edit.
-        constexpr int k_settle_frames = 40;
+        // Frames the rehearsal lets the preview settle before it looks at it, so the temporal anti-aliasing forgets the
+        // ones before the graph's shaders were ready, and how long it waits for an edit.
+        constexpr int k_settle_frames = 80;
         constexpr int k_edit_timeout_frames = 1200;
 
         template<std::size_t N>
@@ -253,11 +247,13 @@ namespace editor
             standard->set_emissive_intensity(default_float(document, "emissive_intensity", 1.0f));
         }
 
-        // The largest and the mean difference of a channel between two pictures of the same size.
+        // The largest and the mean difference of a channel between two pictures of the same size, and the largest
+        // difference of a channel between the first one's centre, where the sphere is, and its corner.
         struct picture_difference
         {
             int largest{0};
             double mean{0.0};
+            int contrast{0};
             bool read{false};
         };
 
@@ -287,47 +283,23 @@ namespace editor
                 total += channel;
             }
             difference.mean = total / static_cast<double>(size);
+            const std::size_t row = size / k_preview_size;
+            const std::size_t centre = k_preview_size / 2 * row + row / 2;
+            for (std::size_t channel = 0; channel < row / k_preview_size; ++channel)
+            {
+                difference.contrast =
+                    std::max(difference.contrast,
+                             std::abs(static_cast<int>(first[centre + channel]) - static_cast<int>(first[channel])));
+            }
             return difference;
         }
 
-        // A stage at @p position with a sphere drawn with @p material and a camera rendering it into @p target.
-        runtime::node_handle make_stage(runtime::scene& scene,
-                                        rendering_engine::asset_cache& cache,
-                                        const math::vec3& position,
-                                        const std::shared_ptr<rendering_engine::material>& material,
-                                        const std::shared_ptr<rendering_engine::render_texture>& target,
-                                        const char* name)
+        void destroy_node(runtime::node_handle& handle)
         {
-            runtime::node& stage = scene.create_node(name);
-            stage.transform.set_position(position);
-
-            runtime::node& sphere = scene.create_node("Material preview sphere", &stage);
-            sphere.add_component(
-                runtime::mesh_component{material, cache.get_or_create_mesh(assets::mesh_generators::sphere{})});
-
-            runtime::node& camera = scene.create_node("Material preview camera", &stage);
-            auto lens = std::make_unique<rendering_engine::perspective_camera>(0.6f, 1.0f, 0.05f, 12.0f);
-            lens->set_target(target);
-            camera.add_component<runtime::camera_component>(runtime::camera_component{std::move(lens)});
-            const math::vec3 eye{-1.6f, -2.6f, 1.1f};
-            camera.transform.set_position(position + eye);
-            camera.transform.look_at(position);
-
-            runtime::node& light = scene.create_node("Material preview light", &stage);
-            auto point = std::make_unique<rendering_engine::point_light>();
-            point->range = 12.0f;
-            point->intensity = 24.0f;
-            light.add_component<runtime::light_component>(runtime::light_component{std::move(point)});
-            light.transform.set_position(position + math::vec3{-2.0f, -2.5f, 2.8f});
-            return stage.handle();
-        }
-
-        void destroy_stage(runtime::node_handle& handle)
-        {
-            if (runtime::node* stage = handle.get(); stage != nullptr && stage->scene() != nullptr)
+            if (runtime::node* node = handle.get(); node != nullptr && node->scene() != nullptr)
             {
-                stage->set_active(false);
-                stage->scene()->destroy_node(*stage);
+                node->set_active(false);
+                node->scene()->destroy_node(*node);
             }
             handle = {};
         }
@@ -1042,11 +1014,13 @@ namespace editor
     void editor_layer::release_material_graph_preview()
     {
         material_graph_preview& preview = m_material_graph.preview;
-        destroy_stage(preview.stage);
-        destroy_stage(preview.reference_stage);
+        // The views go with the stage they stand on.
+        destroy_node(preview.stage);
+        preview.view = {};
+        preview.reference_view = {};
         preview.target.reset();
         preview.reference_target.reset();
-        // The materials go with the stages' meshes, which hold them until their destroy has run.
+        // The materials go with the views' meshes, which hold them until their destroy has run.
         preview.material.reset();
         preview.reference.reset();
     }
@@ -1058,7 +1032,7 @@ namespace editor
         runtime::scene* scene = m_scene_view.scene;
         if (!m_show.material_graph && m_material_graph_rehearsal_frame < 0)
         {
-            if (preview.stage.get() != nullptr || preview.reference_stage.get() != nullptr)
+            if (preview.stage.get() != nullptr)
             {
                 release_material_graph_preview();
             }
@@ -1123,36 +1097,38 @@ namespace editor
         {
             preview.material = materials.create_shared_material(preview.graph->name());
         }
-        if (preview.material != nullptr && preview.stage.get() == nullptr)
+        if (preview.stage.get() == nullptr)
         {
-            preview.target =
-                std::make_shared<rendering_engine::render_texture>(*m_engine->gpu, k_preview_size, k_preview_size);
-            preview.stage = make_stage(*scene,
-                                       *m_engine->assets,
-                                       k_stage_position,
-                                       preview.material,
-                                       preview.target,
-                                       "Material preview stage");
+            preview.stage = make_material_preview_stage(*scene).handle();
         }
-        if (preview.compare && preview.reference_stage.get() == nullptr)
+        const auto add_view = [&](uint32_t layer,
+                                  const std::shared_ptr<rendering_engine::material>& material,
+                                  std::shared_ptr<rendering_engine::render_texture>& target)
+        {
+            target = std::make_shared<rendering_engine::render_texture>(*m_engine->gpu, k_preview_size, k_preview_size);
+            return make_material_preview_view(*preview.stage.get(),
+                                              layer,
+                                              material,
+                                              m_engine->assets->get_or_create_mesh(assets::mesh_generators::sphere{}),
+                                              target)
+                .handle();
+        };
+        if (preview.material != nullptr && preview.view.get() == nullptr)
+        {
+            preview.view = add_view(0, preview.material, preview.target);
+        }
+        if (preview.compare && preview.reference_view.get() == nullptr)
         {
             preview.reference = materials.create_shared_material("standard");
             if (preview.reference != nullptr)
             {
                 apply_standard_values(state.document, *preview.reference);
-                preview.reference_target =
-                    std::make_shared<rendering_engine::render_texture>(*m_engine->gpu, k_preview_size, k_preview_size);
-                preview.reference_stage = make_stage(*scene,
-                                                     *m_engine->assets,
-                                                     k_stage_position + k_reference_offset,
-                                                     preview.reference,
-                                                     preview.reference_target,
-                                                     "Material preview reference stage");
+                preview.reference_view = add_view(1, preview.reference, preview.reference_target);
             }
         }
-        else if (!preview.compare && preview.reference_stage.get() != nullptr)
+        else if (!preview.compare && preview.reference_view.get() != nullptr)
         {
-            destroy_stage(preview.reference_stage);
+            destroy_node(preview.reference_view);
             preview.reference_target.reset();
             preview.reference.reset();
         }
@@ -1218,6 +1194,12 @@ namespace editor
                     when,
                     difference.largest,
                     difference.mean);
+            // Two empty pictures are alike too.
+            if (difference.contrast < 32)
+            {
+                fail(std::string{"the preview shows no sphere "} + when);
+                return false;
+            }
             if (difference.largest > 4 || difference.mean > 0.25)
             {
                 fail(std::string{"the preview does not reproduce the standard material "} + when);
@@ -1229,8 +1211,8 @@ namespace editor
         // roughness (a negative one for any value, but a roughness it has), then lets it settle; true once it has.
         const auto wait_for = [&](float value, const char* what)
         {
-            const bool drawn = preview.material != nullptr && preview.stage.get() != nullptr &&
-                               preview.reference_stage.get() != nullptr &&
+            const bool drawn = preview.material != nullptr && preview.view.get() != nullptr &&
+                               preview.reference_view.get() != nullptr &&
                                preview.written_revision == document.revision() &&
                                (value < 0.0f ? roughness() >= 0.0f : std::abs(roughness() - value) <= 1e-6f);
             if (!drawn)
