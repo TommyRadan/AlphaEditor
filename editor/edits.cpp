@@ -76,6 +76,10 @@ namespace editor
         {
             return;
         }
+        if (force)
+        {
+            m_hidden_nodes.lift();
+        }
         // Edits that end together (a volume's box dragged by the gizmo moves its node and sizes it) undo as one.
         std::vector<std::unique_ptr<command>> parts;
         if (m_edits.pose.has_value())

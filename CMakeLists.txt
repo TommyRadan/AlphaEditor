@@ -74,6 +74,14 @@ add_subdirectory(editor)
 # the editor's headers sees the same definition.
 target_include_directories(alpha_editor PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(alpha_editor PUBLIC AlphaEngine::tools AlphaEngine::imgui)
+# SDL, which AlphaEngine::imgui brings in the tools configurations alone, is
+# called in every one (editor/data_layers.cpp compares names with it): the
+# one the engine links, shared with the shared engine.
+if(ALPHAENGINE_SHARED)
+    target_link_libraries(alpha_editor PRIVATE SDL3::SDL3-shared)
+else()
+    target_link_libraries(alpha_editor PRIVATE SDL3::SDL3-static)
+endif()
 target_link_libraries(alpha_editor_runner PUBLIC alpha_editor)
 target_link_libraries(alpha_overlay_runner PUBLIC alpha_editor)
 
