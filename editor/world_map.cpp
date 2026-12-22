@@ -5,8 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <numeric>
+#include <utility>
 
+#include <core/os/os.hpp>
+#include <core/vfs/vfs.hpp>
 #include <runtime/world_streaming.hpp>
 
 namespace editor
@@ -54,6 +57,20 @@ namespace editor
             m_max = {std::max(m_max.x, made.max.x), std::max(m_max.y, made.max.y)};
             m_cells.push_back(std::move(made));
         }
+
+        // A cell's size by its grid, and its own extent, which breaks a tie.
+        const auto rank = [this](std::size_t index)
+        {
+            const map_cell& cell = m_cells[index];
+            const double extent = std::max(cell.max.x - cell.min.x, cell.max.y - cell.min.y);
+            const double cell_size = m_grids[cell.grid].cell_size;
+            return std::pair{cell_size > 0.0 ? cell_size : extent, extent};
+        };
+        m_finest_first.resize(m_cells.size());
+        std::iota(m_finest_first.begin(), m_finest_first.end(), std::size_t{0});
+        std::stable_sort(m_finest_first.begin(),
+                         m_finest_first.end(),
+                         [&rank](std::size_t a, std::size_t b) { return rank(a) < rank(b); });
     }
 
     void world_map::set_states(std::span<const runtime::cell_status> statuses)
@@ -105,25 +122,25 @@ namespace editor
 
     std::optional<std::size_t> world_map::pick(map_point point, std::optional<std::size_t> grid) const
     {
-        std::optional<std::size_t> picked;
-        double picked_size = std::numeric_limits<double>::infinity();
-        for (std::size_t i = 0; i < m_cells.size(); ++i)
-        {
-            const map_cell& cell = m_cells[i];
-            if ((grid.has_value() && cell.grid != *grid) || point.x < cell.min.x || point.x > cell.max.x ||
-                point.y < cell.min.y || point.y > cell.max.y)
-            {
-                continue;
-            }
-            // The finest grid's cell: of the cells under the point, the one of the smallest square.
-            const double size = std::max(cell.max.x - cell.min.x, cell.max.y - cell.min.y);
-            if (size < picked_size)
-            {
-                picked = i;
-                picked_size = size;
-            }
-        }
-        return picked;
+        const auto found = std::find_if(m_finest_first.begin(),
+                                        m_finest_first.end(),
+                                        [&](std::size_t index)
+                                        {
+                                            const map_cell& cell = m_cells[index];
+                                            return (!grid.has_value() || cell.grid == *grid) && point.x >= cell.min.x &&
+                                                   point.x <= cell.max.x && point.y >= cell.min.y &&
+                                                   point.y <= cell.max.y;
+                                        });
+        return found != m_finest_first.end() ? std::optional<std::size_t>{*found} : std::nullopt;
+    }
+
+    std::optional<std::size_t> world_map::find_cell(std::string_view name) const
+    {
+        const auto found =
+            std::find_if(m_cells.begin(), m_cells.end(), [name](const map_cell& cell) { return cell.name == name; });
+        return found != m_cells.end()
+                   ? std::optional<std::size_t>{static_cast<std::size_t>(std::distance(m_cells.begin(), found))}
+                   : std::nullopt;
     }
 
     double world_map::loading_reach(const map_source& source, std::size_t grid) const
@@ -146,6 +163,46 @@ namespace editor
             return std::min(source.activation_radius, loading_reach(source, grid));
         }
         return loading_reach(source, grid);
+    }
+
+    std::optional<map_source> camera_source(const assets::world_streaming_settings& settings, map_point position)
+    {
+        if (settings.camera_radius <= 0.0f)
+        {
+            return std::nullopt;
+        }
+        return map_source{.name = "camera",
+                          .position = position,
+                          .radius = settings.camera_radius,
+                          .activation_radius = settings.camera_activation_radius};
+    }
+
+    bool world_file::refresh(const std::string& path)
+    {
+        const std::filesystem::path file = core::os::utf8_path(path);
+        // Taken before the read, so a write while the file is read has it read again.
+        const std::optional<std::filesystem::file_time_type> written = core::default_vfs().last_write_time(file);
+        if (m_path == path && m_written == written)
+        {
+            return false;
+        }
+        m_path = path;
+        m_written = written;
+        m_layout.reset();
+        m_problem.clear();
+        std::string text;
+        std::string problem;
+        if (!core::default_vfs().read_text_file(file, text, &problem))
+        {
+            m_problem = path + " cannot be read: " + problem;
+            return true;
+        }
+        m_layout = assets::parse_world_layout(text, &problem);
+        if (!m_layout)
+        {
+            m_problem = path + " is not a world: " + problem;
+        }
+        return true;
     }
 
     map_cell_state map_state_of(const runtime::cell_status& status) noexcept
