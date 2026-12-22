@@ -101,30 +101,39 @@ namespace editor
         return path;
     }
 
+    std::string content_name_of(const std::filesystem::path& content_root, const std::filesystem::path& path)
+    {
+        std::filesystem::path relative = path.lexically_normal();
+        if (relative.is_absolute())
+        {
+            relative = relative.lexically_relative(content_root.lexically_normal());
+            if (relative.empty() || *relative.begin() == "..")
+            {
+                return {};
+            }
+        }
+        return core::os::generic_path_to_utf8(relative);
+    }
+
     std::vector<std::string> partition_worlds_of(const assets::asset_database& database,
-                                                 const std::vector<std::filesystem::path>& saved)
+                                                 const std::vector<std::filesystem::path>& saved,
+                                                 const std::vector<std::string>& done)
     {
         // A scene opened from the Assets panel saves to its absolute path, the startup scene to its path under the
         // content root; both are compared as the content names them.
-        const std::filesystem::path root = database.root().lexically_normal();
         std::vector<std::string> saved_paths;
         for (const std::filesystem::path& path : saved)
         {
-            std::filesystem::path relative = path.lexically_normal();
-            if (relative.is_absolute())
+            if (std::string name = content_name_of(database.root(), path); !name.empty())
             {
-                relative = relative.lexically_relative(root);
-                if (relative.empty() || *relative.begin() == "..")
-                {
-                    continue;
-                }
+                saved_paths.push_back(std::move(name));
             }
-            saved_paths.push_back(core::os::generic_path_to_utf8(relative));
         }
         std::vector<std::string> partitioned;
         for (const assets::asset_record& record : database.records())
         {
-            if (record.importer != "world" || record.path.starts_with("engine:"))
+            if (record.importer != "world" || record.path.starts_with("engine:") ||
+                std::find(done.begin(), done.end(), record.path) != done.end())
             {
                 continue;
             }
@@ -138,8 +147,7 @@ namespace editor
             {
                 continue;
             }
-            const std::string objects =
-                core::os::generic_path_to_utf8(core::os::utf8_path(layout->objects).lexically_normal());
+            const std::string objects = content_name_of(database.root(), core::os::utf8_path(layout->objects));
             if (std::find(saved_paths.begin(), saved_paths.end(), objects) == saved_paths.end())
             {
                 continue;

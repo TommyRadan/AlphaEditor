@@ -368,6 +368,17 @@ TEST_CASE("scene files: a split copy of the samples' showcase scene saves only t
     }
 }
 
+TEST_CASE("scene files: a file is named as the content has it, from the root on, and has no name outside it")
+{
+    const tests::temporary_directory content;
+    const std::filesystem::path& root = content.path();
+    CHECK(editor::content_name_of(root, root / "scenes" / "town.scene.json") == "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, root / "worlds" / ".." / "scenes" / "town.scene.json") ==
+          "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, "scenes/./town.scene.json") == "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, root.parent_path() / "town.scene.json").empty());
+}
+
 TEST_CASE("scene files: saving a world's objects scene partitions the world again, and no other")
 {
     tests::temporary_directory content;
@@ -390,6 +401,8 @@ TEST_CASE("scene files: saving a world's objects scene partitions the world agai
     CHECK_FALSE(std::filesystem::exists(content.path() / "world/main.cells"));
 
     // Saving its objects partitions it.
+    // Nor is one whose partition is done already.
+    CHECK(editor::partition_worlds_of(database, {"world/objects.scene.json"}, {"world/main.world.json"}).empty());
     const std::vector<std::string> partitioned = editor::partition_worlds_of(database, {"world/objects.scene.json"});
     CHECK(partitioned == std::vector<std::string>{"world/main.world.json"});
     const std::optional<assets::world_layout> layout =
