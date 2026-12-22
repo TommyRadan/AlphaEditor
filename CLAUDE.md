@@ -69,7 +69,7 @@ The engine's conventions hold here (see `alpha/CLAUDE.md`):
 - Work is tracked in the engine repository's GitHub issues (the editor's roadmap is "AlphaEditor as a separate project built on the engine"); the engine's roadmap tracking issue holds the general rules every PR follows.
 - One PR per issue, against `main`, following `.github/pull_request_template.md`. Keep to the issue's scope, and list anything else under the PR's "Out of scope".
 - Before pushing, `scripts/check.sh` passes (`--projects` when the change reaches what a project's content exercises). Windows (MSVC) and macOS are built only in CI.
-- **Moving the engine's pin:** `git -C alpha fetch origin master && git -C alpha checkout <commit>`, then commit the submodule with the editor changes the new engine needs, in one commit that builds, and run `scripts/check.sh --all --projects`.
+- **Moving the engine's pin:** `git -C alpha fetch origin main && git -C alpha checkout <commit>`, then commit the submodule with the editor changes the new engine needs, in one commit that builds, and run `scripts/check.sh --all --projects`.
 - Claude Code: `.claude/settings.json` reformats a C++ file after every edit (`.claude/hooks/format-cpp.sh`) and pre-approves the build and check commands.
 
 ## How to
