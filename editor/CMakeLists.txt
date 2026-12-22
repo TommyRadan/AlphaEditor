@@ -10,7 +10,8 @@
 # session, the prefab edits, the UI designer's document, the behaviour tree
 # view, the viewport mapping, the terrain editing, the material preview's
 # stage, a world's data layers, the nodes hidden from the viewport, the
-# build plan and the process runner beneath the Build window)
+# HLOD preview of a world's cell, the build plan and the process runner
+# beneath the Build window)
 # compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
@@ -52,6 +53,8 @@ target_sources(alpha_editor PRIVATE
     helpers_panel.cpp
     hidden_nodes.cpp
     hidden_nodes.hpp
+    hlod_preview.cpp
+    hlod_preview.hpp
     hierarchy_panel.cpp
     import_settings.cpp
     import_settings.hpp

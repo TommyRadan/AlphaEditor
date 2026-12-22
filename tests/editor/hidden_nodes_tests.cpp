@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <editor/command_stack.hpp>
 #include <editor/hidden_nodes.hpp>
@@ -118,6 +119,33 @@ TEST_CASE("hidden nodes: one node is shown for what has to read its flag, and hi
     hidden.hide({fixture.crate, fixture.lamp});
     CHECK_FALSE(fixture.lamp->is_active());
     hidden.lift();
+    CHECK(fixture.lamp->is_active());
+    CHECK(fixture.crate->is_active());
+}
+
+TEST_CASE("hidden nodes: a node hidden for two reasons is shown once neither asks for it")
+{
+    hiding_fixture fixture;
+    editor::hidden_nodes hidden;
+    // The lamp for its data layer and for its cell's HLOD, the crate for the HLOD alone.
+    const std::vector<runtime::node*> layer{fixture.lamp};
+    const std::vector<runtime::node*> both{fixture.lamp, fixture.crate, fixture.lamp};
+    hidden.hide(both);
+    CHECK(hidden.size() == 2);
+
+    SUBCASE("the HLOD turned off first")
+    {
+        hidden.hide(layer);
+        CHECK(fixture.crate->is_active());
+    }
+    SUBCASE("the layer shown first")
+    {
+        hidden.hide({fixture.crate, fixture.lamp});
+        CHECK_FALSE(fixture.crate->is_active());
+    }
+    CHECK_FALSE(fixture.lamp->is_active());
+    CHECK(hidden.own_active(*fixture.lamp));
+    hidden.hide({});
     CHECK(fixture.lamp->is_active());
     CHECK(fixture.crate->is_active());
 }
