@@ -3,9 +3,9 @@
 
 #define LOG_CATEGORY "editor"
 
-#include <editor/editor_layer.hpp>
+#ifdef ALPHAENGINE_HAS_IMGUI
 
-#if ALPHAENGINE_HAS_IMGUI
+#include <editor/editor_layer.hpp>
 
 #include <algorithm>
 #include <array>
