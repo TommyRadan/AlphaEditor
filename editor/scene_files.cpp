@@ -115,9 +115,9 @@ namespace editor
         return path;
     }
 
-    std::vector<object_file> object_files_of(runtime::scene& scene)
+    std::vector<saved_object> saved_objects_of(runtime::scene& scene)
     {
-        std::vector<object_file> files;
+        std::vector<saved_object> objects;
         std::set<core::guid> known;
         for (runtime::node* object : scene.root.children())
         {
@@ -132,16 +132,30 @@ namespace editor
                 id = core::guid::generate();
             }
             known.insert(id);
-            json document = json::parse(saved.to_string());
-            json file = json::object();
-            file["format"] = std::string{assets::scene_object_format};
-            file["version"] = document.at("version");
-            file["guid"] = id.to_string();
-            file["order"] = files.size();
-            file["nodes"] = std::move(document.at("nodes"));
-            files.push_back({.object = object,
-                             .file = {id.to_string() + std::string{assets::scene_object_extension},
-                                      file.dump(-1, ' ', false, json::error_handler_t::replace)}});
+            objects.push_back({.object = object->handle(), .id = id, .text = saved.to_string()});
+        }
+        return objects;
+    }
+
+    assets::scene_object_source object_file_of(const core::guid& id, std::string_view text, std::size_t order)
+    {
+        json document = json::parse(text);
+        json file = json::object();
+        file["format"] = std::string{assets::scene_object_format};
+        file["version"] = document.at("version");
+        file["guid"] = id.to_string();
+        file["order"] = order;
+        file["nodes"] = std::move(document.at("nodes"));
+        return {id.to_string() + std::string{assets::scene_object_extension},
+                file.dump(-1, ' ', false, json::error_handler_t::replace)};
+    }
+
+    std::vector<object_file> object_files_of(runtime::scene& scene)
+    {
+        std::vector<object_file> files;
+        for (const saved_object& saved : saved_objects_of(scene))
+        {
+            files.push_back({.object = saved.object.get(), .file = object_file_of(saved.id, saved.text, files.size())});
         }
         return files;
     }

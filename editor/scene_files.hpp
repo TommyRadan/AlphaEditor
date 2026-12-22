@@ -18,9 +18,12 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/scene_objects.hpp>
+#include <core/guid.hpp>
+#include <runtime/node_handle.hpp>
 #include <runtime/scene_serializer.hpp>
 
 namespace assets
@@ -77,6 +80,25 @@ namespace editor
      *        when it cannot be written.
      */
     bool save_scene_as(runtime::scene& scene, const std::filesystem::path& path);
+
+    /** @brief What a save writes of a top-level node of a scene, with its subtree: a snapshot, good without it. */
+    struct saved_object
+    {
+        runtime::node_handle object;
+        /** @brief Its own GUID or, for a node that has none until it is saved, a new one. */
+        core::guid id;
+        /** @brief A scene of it alone (@c runtime::save_subtree), as text. */
+        std::string text;
+    };
+
+    /** @brief The top-level nodes of @p scene as a save writes them, in order: all but the transient ones. */
+    std::vector<saved_object> saved_objects_of(runtime::scene& scene);
+
+    /**
+     * @brief The object file (assets/scene_objects.hpp) that holds an object
+     *        saved as @p text under @p id, the @p order th of its scene.
+     */
+    assets::scene_object_source object_file_of(const core::guid& id, std::string_view text, std::size_t order);
 
     /** @brief A top-level node of a scene and the object file it saves to. */
     struct object_file
