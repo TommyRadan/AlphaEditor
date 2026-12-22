@@ -405,9 +405,10 @@ namespace editor
         // The standard material drawn beside it, and whether it is shown.
         std::shared_ptr<rendering_engine::material> reference;
         bool compare{false};
-        // The stages: the graph's sphere, its camera and its light; the reference's.
+        // The stage, and the views on it: the graph's sphere and its camera, and the reference's.
         runtime::node_handle stage;
-        runtime::node_handle reference_stage;
+        runtime::node_handle view;
+        runtime::node_handle reference_view;
         std::shared_ptr<rendering_engine::render_texture> target;
         std::shared_ptr<rendering_engine::render_texture> reference_target;
         // Why the preview cannot show the graph, or empty.
