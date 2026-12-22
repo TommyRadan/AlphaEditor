@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include <assets/scene_objects.hpp>
 #include <runtime/scene_serializer.hpp>
 
 namespace assets
@@ -29,6 +30,7 @@ namespace assets
 
 namespace runtime
 {
+    struct node;
     struct scene;
     struct scene_manager;
 } // namespace runtime
@@ -61,9 +63,12 @@ namespace editor
      * Each scene is written in its own form (@c runtime::save_scene): a
      * scene of one file per object rewrites only the object files whose
      * text changed and deletes those of the objects removed, so a save
-     * touches no file of an object nobody edited.
+     * touches no file of an object nobody edited. The scenes in @p held are
+     * left as their files are.
      */
-    save_report save_project_scenes(runtime::scene_manager& scenes, const runtime::scene* editor_scene);
+    save_report save_project_scenes(runtime::scene_manager& scenes,
+                                    const runtime::scene* editor_scene,
+                                    const std::vector<const runtime::scene*>& held = {});
 
     /**
      * @brief Saves @p scene to @p path, in its own form as
@@ -72,6 +77,21 @@ namespace editor
      *        when it cannot be written.
      */
     bool save_scene_as(runtime::scene& scene, const std::filesystem::path& path);
+
+    /** @brief A top-level node of a scene and the object file it saves to. */
+    struct object_file
+    {
+        runtime::node* object{nullptr};
+        assets::scene_object_source file;
+    };
+
+    /**
+     * @brief The object files (assets/scene_objects.hpp) that hold @p scene
+     *        saved as one file per object, in order, without writing any: one
+     *        for each top-level node but the transient ones, under its own
+     *        GUID or, for a node that has none until it is saved, a new one.
+     */
+    std::vector<object_file> object_files_of(runtime::scene& scene);
 
     /**
      * @brief @p path as the content under @p content_root names it: from the
@@ -86,13 +106,24 @@ namespace editor
      *        names them, or absolute paths under its root), writing its
      *        cells and the world file again
      *        (assets/world_partition.hpp), so the world streams what was
-     *        just saved; returns the worlds partitioned, by path. A world
-     *        that cannot be partitioned is logged and left as it was, and
-     *        those in @p done, by path, are left out.
+     *        just saved; returns the worlds partitioned, by path. Why a
+     *        world could not be is logged and, for the user to read, added
+     *        to @p problems when it is not null: until it is put right the
+     *        world streams what was saved before. The worlds in @p done, by
+     *        path, are left out.
      */
     std::vector<std::string> partition_worlds_of(const assets::asset_database& database,
                                                  const std::vector<std::filesystem::path>& saved,
-                                                 const std::vector<std::string>& done = {});
+                                                 const std::vector<std::string>& done = {},
+                                                 std::vector<std::string>* problems = nullptr);
+
+    /**
+     * @brief @c assets::partition_world_file of the world @p world, a path
+     *        as the content under @p content_root names it; false, with why
+     *        in @p error, also when a file system error it does not expect
+     *        ends it early.
+     */
+    bool partition_world(const std::filesystem::path& content_root, const std::string& world, std::string& error);
 
     /**
      * @brief Saves @p scene to the file it saves to (as
