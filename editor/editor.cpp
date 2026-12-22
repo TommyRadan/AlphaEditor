@@ -306,6 +306,11 @@ namespace editor
         m_document = document_state{};
         m_play = play_session{};
         m_edit_history = command_stack{};
+        m_world = world_panel_state{};
+        m_hidden_nodes = hidden_nodes{};
+        // A job still building the HLOD ends by itself, with all it reads its own.
+        m_hlod.preview.turn_off();
+        m_hlod.drawn = {};
         m_assets = asset_browser_state{};
         release_thumbnails();
         release_material_graph_preview();
@@ -503,6 +508,11 @@ namespace editor
         }
         // An edit the panels finished this frame becomes a command.
         commit_edits(false);
+        if (m_mode == editor_mode::standalone)
+        {
+            update_hlod_preview();
+            update_hidden_nodes();
+        }
         // The overlay renderer keeps registered exactly the textures the
         // panels draw this frame.
         m_overlay->retain_textures(m_shown_textures);

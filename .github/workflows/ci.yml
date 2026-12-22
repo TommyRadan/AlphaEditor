@@ -726,14 +726,20 @@ jobs:
             if [ "${name}" = showcase ]; then
               continue
             fi
+            # Its shots are aimed by the clock, and a frame under the
+            # sanitizers takes too long for them to hit.
+            clock=()
+            if [ "${name}" = prediction ] && [ "${{ matrix.name }}" = asan+ubsan ]; then
+              clock=(--frame-time 0.0333333)
+            fi
             echo "::group::${name}"
             xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/${name}" \
-              --width 640 --height 360 --frames 120 --fail-on-error \
+              --width 640 --height 360 --frames 120 "${clock[@]}" --fail-on-error \
               2>&1 | tee "smoke-editor-project-${name}.log"
             echo "::endgroup::"
             echo "::group::${name} (play mode)"
             ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1 xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/${name}" \
-              --width 640 --height 360 --frames 120 --fail-on-error \
+              --width 640 --height 360 --frames 120 "${clock[@]}" --fail-on-error \
               2>&1 | tee "smoke-editor-project-${name}-play.log"
             echo "::endgroup::"
           done

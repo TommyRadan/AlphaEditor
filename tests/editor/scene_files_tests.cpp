@@ -2,6 +2,7 @@
 // Copyright (c) 2015-2026 Tomislav Radanovic
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -368,6 +369,62 @@ TEST_CASE("scene files: a split copy of the samples' showcase scene saves only t
     }
 }
 
+TEST_CASE("scene files: a scene's object files are those a save writes, without being written")
+{
+    editing_fixture fixture;
+    runtime::node& crate = fixture.level->create_node("crate");
+    crate.transform.set_position(core::math::vec3{1.0f, 2.0f, 3.0f});
+    fixture.level->create_node("lid", &crate);
+    fixture.level->create_node("lamp");
+    const std::vector<editor::object_file> unsaved = editor::object_files_of(*fixture.level);
+    REQUIRE(unsaved.size() == fixture.level->root.children().size());
+    CHECK(unsaved[0].file.name != unsaved[1].file.name);
+
+    const tests::temporary_directory directory;
+    fixture.level->set_source_path(directory.path() / "level.scene.json");
+    REQUIRE(editor::convert_scene(fixture.scenes, *fixture.level, runtime::scene_layout::split).has_value());
+    const std::vector<editor::object_file> files = editor::object_files_of(*fixture.level);
+    REQUIRE(files.size() == unsaved.size());
+    for (const editor::object_file& each : files)
+    {
+        CAPTURE(each.file.name);
+        const std::filesystem::path written = directory.path() / "level.objects" / each.file.name;
+        REQUIRE(std::filesystem::exists(written));
+        const nlohmann::json made = nlohmann::json::parse(each.file.text);
+        const nlohmann::json saved = nlohmann::json::parse(tests::read_file(written));
+        CHECK(made.at("guid") == saved.at("guid"));
+        CHECK(made.at("format") == saved.at("format"));
+        CHECK(made.at("version") == saved.at("version"));
+        CHECK(made.at("nodes") == saved.at("nodes"));
+        CHECK(each.object->object_id().to_string() == made.at("guid").get<std::string>());
+    }
+}
+
+TEST_CASE("scene files: a scene held back is not saved with the others")
+{
+    editing_fixture fixture;
+    const tests::temporary_directory directory;
+    fixture.level->set_source_path(directory.path() / "level.scene.json");
+    runtime::scene& other = fixture.scenes.load("other", runtime::load_mode::additive);
+    other.set_source_path(directory.path() / "other.scene.json");
+    const editor::save_report report =
+        editor::save_project_scenes(fixture.scenes, fixture.editor_scene, {fixture.level});
+    CHECK(report.failed == 0);
+    CHECK(report.saved == std::vector<std::filesystem::path>{directory.path() / "other.scene.json"});
+    CHECK_FALSE(std::filesystem::exists(directory.path() / "level.scene.json"));
+}
+
+TEST_CASE("scene files: a file is named as the content has it, from the root on, and has no name outside it")
+{
+    const tests::temporary_directory content;
+    const std::filesystem::path& root = content.path();
+    CHECK(editor::content_name_of(root, root / "scenes" / "town.scene.json") == "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, root / "worlds" / ".." / "scenes" / "town.scene.json") ==
+          "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, "scenes/./town.scene.json") == "scenes/town.scene.json");
+    CHECK(editor::content_name_of(root, root.parent_path() / "town.scene.json").empty());
+}
+
 TEST_CASE("scene files: saving a world's objects scene partitions the world again, and no other")
 {
     tests::temporary_directory content;
@@ -389,6 +446,9 @@ TEST_CASE("scene files: saving a world's objects scene partitions the world agai
     CHECK(editor::partition_worlds_of(database, {content.path().parent_path() / "world/objects.scene.json"}).empty());
     CHECK_FALSE(std::filesystem::exists(content.path() / "world/main.cells"));
 
+    // Nor is a world partitioned again whose partition is done already.
+    CHECK(editor::partition_worlds_of(database, {"world/objects.scene.json"}, {"world/main.world.json"}).empty());
+
     // Saving its objects partitions it.
     const std::vector<std::string> partitioned = editor::partition_worlds_of(database, {"world/objects.scene.json"});
     CHECK(partitioned == std::vector<std::string>{"world/main.world.json"});
@@ -404,4 +464,15 @@ TEST_CASE("scene files: saving a world's objects scene partitions the world agai
     CHECK(editor::partition_worlds_of(database, {content.path() / "world" / "objects.scene.json"}) ==
           std::vector<std::string>{"world/main.world.json"});
     CHECK(std::filesystem::exists(content.path() / "world/main.cells/props_1_0.scene.json"));
+
+    // A second world over the same objects that cannot be partitioned with them says why, and keeps no other from it.
+    content.write_file("world/first.world.json", R"({"format": "alphaengine.world", "version": 2,
+        "objects": "world/objects.scene.json", "grids": [{"name": "no.name", "cell_size": 10}], "cells": []})");
+    database.scan();
+    std::vector<std::string> problems;
+    CHECK(editor::partition_worlds_of(database, {"world/objects.scene.json"}, {}, &problems) ==
+          std::vector<std::string>{"world/main.world.json"});
+    REQUIRE(problems.size() == 1);
+    CHECK(problems[0].find("world/first.world.json") != std::string::npos);
+    CHECK(problems[0].find("no.name") != std::string::npos);
 }

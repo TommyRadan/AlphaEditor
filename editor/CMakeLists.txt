@@ -8,8 +8,10 @@
 # camera's controller, the undo history, the scene commands, the scene
 # files, the asset files, the asset catalog, the import settings, the play
 # session, the prefab edits, the UI designer's document, the behaviour tree
-# view, the viewport mapping, the terrain editing, the build plan and the
-# process runner beneath the Build window)
+# view, the viewport mapping, the terrain editing, the material preview's
+# stage, a world's data layers, the nodes hidden from the viewport, the
+# HLOD preview of a world's cell, the build plan and the process runner
+# beneath the Build window)
 # compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
@@ -33,6 +35,8 @@ target_sources(alpha_editor PRIVATE
     command_stack.cpp
     command_stack.hpp
     console_panel.cpp
+    data_layers.cpp
+    data_layers.hpp
     debug_visuals.cpp
     derived_data_panel.cpp
     derived_data_stats.cpp
@@ -47,6 +51,11 @@ target_sources(alpha_editor PRIVATE
     fps_overlay.cpp
     gizmo.cpp
     helpers_panel.cpp
+    hidden_nodes.cpp
+    hidden_nodes.hpp
+    hlod_preview.cpp
+    hlod_preview.hpp
+    hlod_preview_panel.cpp
     hierarchy_panel.cpp
     import_settings.cpp
     import_settings.hpp
@@ -57,6 +66,8 @@ target_sources(alpha_editor PRIVATE
     material_graph_document.cpp
     material_graph_document.hpp
     material_graph_panel.cpp
+    material_preview_stage.cpp
+    material_preview_stage.hpp
     memory_panel.cpp
     play.cpp
     prefab_edits.cpp

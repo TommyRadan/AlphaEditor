@@ -12,11 +12,15 @@
 
 #include <editor/editor_layer.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <imgui.h>
 
@@ -25,6 +29,7 @@
 #include <core/event_engine.hpp>
 #include <core/log.hpp>
 #include <core/os/os.hpp>
+#include <editor/data_layers.hpp>
 #include <editor/prefab_edits.hpp>
 #include <editor/scene_files.hpp>
 #include <runtime/engine.hpp>
@@ -48,24 +53,89 @@ namespace editor
         commit_edits(true);
         // The terrains' edited maps are files of their own, which the scenes name.
         const bool terrains_saved = save_terrain_maps();
-        const save_report report = save_project_scenes(*m_engine->scenes, m_scene_view.scene);
+        // The objects of a world that could not be partitioned with its data layers as edited wait with them.
+        std::vector<std::string> problems;
+        std::vector<const runtime::scene*> held;
+        for (runtime::scene* scene : project_scenes(*m_engine->scenes, m_scene_view.scene))
+        {
+            std::vector<std::string> found = scene_save_problems(*scene, scene->source_split());
+            if (!found.empty())
+            {
+                held.push_back(scene);
+                problems.insert(
+                    problems.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+            }
+        }
+        const save_report report = save_project_scenes(*m_engine->scenes, m_scene_view.scene, held);
         for (const std::filesystem::path& path : report.saved)
         {
             LOG_INF("editor: saved %s", core::os::path_to_utf8(path).c_str());
         }
-        // A world edited as one whose objects were just saved streams them from its cells: partition it again.
-        if (m_engine->asset_database != nullptr)
-        {
-            partition_worlds_of(*m_engine->asset_database, report.saved);
-        }
-        if (report.saved.empty() && report.failed == 0)
+        std::vector<std::string> found = save_worlds(report.saved, nullptr, held);
+        problems.insert(problems.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+        const bool worlds_saved = problems.empty() && layers_saved();
+        report_save_problems(std::move(problems));
+        if (report.saved.empty() && report.failed == 0 && held.empty())
         {
             LOG_WRN("editor: nothing to save: the project's content is built in code, in the persistent scene");
         }
-        if (report.failed == 0 && terrains_saved)
+        if (report.failed == 0 && terrains_saved && worlds_saved)
         {
             document_history().mark_saved();
         }
+    }
+
+    std::vector<std::string> editor_layer::scene_save_problems(runtime::scene& scene, bool split) const
+    {
+        std::vector<std::string> problems;
+        for (const auto& [path, layers] : m_world.layers)
+        {
+            std::string problem =
+                objects_scene_of(*layers) == &scene ? scene_save_problem(*layers, scene, split) : std::string{};
+            if (!problem.empty())
+            {
+                LOG_ERR("editor: %s", problem.c_str());
+                problems.push_back(std::move(problem));
+            }
+        }
+        return problems;
+    }
+
+    std::vector<std::string> editor_layer::save_worlds(const std::vector<std::filesystem::path>& saved,
+                                                       const runtime::scene* objects,
+                                                       const std::vector<const runtime::scene*>& held)
+    {
+        if (m_engine->asset_database == nullptr)
+        {
+            return {};
+        }
+        const assets::asset_database& database = *m_engine->asset_database;
+        std::vector<std::shared_ptr<world_layers>> worlds;
+        for (const auto& [path, layers] : m_world.layers)
+        {
+            const runtime::scene* scene = objects_scene_of(*layers);
+            const bool wanted = objects == nullptr || scene == objects;
+            if (wanted && (scene == nullptr || std::find(held.begin(), held.end(), scene) == held.end()))
+            {
+                worlds.push_back(layers);
+            }
+        }
+        layer_save_report report = save_world_layers(database.root(), worlds);
+        // A world edited as one whose objects were just saved streams them from its cells: partition it again.
+        partition_worlds_of(database, saved, report.partitioned, &report.problems);
+        return std::move(report.problems);
+    }
+
+    bool editor_layer::layers_saved() const
+    {
+        return std::none_of(
+            m_world.layers.begin(), m_world.layers.end(), [](const auto& world) { return world.second->modified(); });
+    }
+
+    void editor_layer::report_save_problems(std::vector<std::string> problems)
+    {
+        m_world.save_problems = std::move(problems);
+        m_show.world = m_show.world || !m_world.save_problems.empty();
     }
 
     void editor_layer::convert_active_scene(runtime::scene_layout layout)
@@ -75,6 +145,12 @@ namespace editor
         runtime::scene_manager& scenes = *m_engine->scenes;
         runtime::scene& active = scenes.active_scene();
         const char* form = layout == runtime::scene_layout::split ? "one file per object" : "one file";
+        if (std::vector<std::string> problems = scene_save_problems(active, layout == runtime::scene_layout::split);
+            !problems.empty())
+        {
+            report_save_problems(std::move(problems));
+            return;
+        }
         const std::optional<std::filesystem::path> path = convert_scene(scenes, active, layout);
         if (!path.has_value())
         {
@@ -83,7 +159,8 @@ namespace editor
         }
         LOG_INF("editor: saved %s as %s", core::os::path_to_utf8(*path).c_str(), form);
         // The file holds the scene as it stands, as Save leaves it.
-        if (project_scenes(scenes, m_scene_view.scene).size() == 1)
+        report_save_problems(save_worlds({}, &active));
+        if (m_world.save_problems.empty() && layers_saved() && project_scenes(scenes, m_scene_view.scene).size() == 1)
         {
             m_edits.history.mark_saved();
         }
@@ -146,7 +223,12 @@ namespace editor
         case pending_action::none:
             return;
         }
-        // The history named nodes of the scenes just unloaded.
+        // The history named nodes of the scenes just unloaded, and edited the data layers of the worlds they are of.
+        m_hidden_nodes = hidden_nodes{};
+        m_hlod.preview.turn_off();
+        m_world.layers.clear();
+        m_world.layers_message.clear();
+        m_world.save_problems.clear();
         const runtime::node_handle trash = m_edits.trash;
         m_edits = edit_state{};
         m_edits.trash = trash;
@@ -324,14 +406,21 @@ namespace editor
                 commit_edits(true);
                 runtime::scene& active = m_engine->scenes->active_scene();
                 const std::filesystem::path path = core::os::utf8_path(m_document.save_as_path.data());
-                if (save_scene_as(active, path))
+                // Saved elsewhere, the scene leaves the world the file it has, whose objects are as they were.
+                const bool in_place =
+                    path == runtime::default_scene_path(active, m_engine->scenes->name_of(active).view());
+                std::vector<std::string> problems =
+                    in_place ? scene_save_problems(active, active.source_split()) : std::vector<std::string>{};
+                if (!problems.empty())
+                {
+                    report_save_problems(std::move(problems));
+                }
+                else if (save_scene_as(active, path))
                 {
                     LOG_INF("editor: saved %s", m_document.save_as_path.data());
-                    if (m_engine->asset_database != nullptr)
-                    {
-                        partition_worlds_of(*m_engine->asset_database, {path});
-                    }
-                    if (project_scenes(*m_engine->scenes, m_scene_view.scene).size() == 1)
+                    report_save_problems(save_worlds({path}, &active));
+                    if (m_world.save_problems.empty() && layers_saved() &&
+                        project_scenes(*m_engine->scenes, m_scene_view.scene).size() == 1)
                     {
                         m_edits.history.mark_saved();
                     }

@@ -45,8 +45,11 @@
 #include <editor/behavior_tree_view.hpp>
 #include <editor/build_plan.hpp>
 #include <editor/command_stack.hpp>
+#include <editor/data_layers.hpp>
 #include <editor/derived_data_stats.hpp>
 #include <editor/editor_camera.hpp>
+#include <editor/hidden_nodes.hpp>
+#include <editor/hlod_preview.hpp>
 #include <editor/lighting_bake_settings.hpp>
 #include <editor/material_graph_document.hpp>
 #include <editor/particle_effect_document.hpp>
@@ -87,6 +90,7 @@ namespace rendering_engine
 
 namespace assets
 {
+    struct world_layout;
     struct asset_database;
     struct asset_record;
 } // namespace assets
@@ -405,9 +409,10 @@ namespace editor
         // The standard material drawn beside it, and whether it is shown.
         std::shared_ptr<rendering_engine::material> reference;
         bool compare{false};
-        // The stages: the graph's sphere, its camera and its light; the reference's.
+        // The stage, and the views on it: the graph's sphere and its camera, and the reference's.
         runtime::node_handle stage;
-        runtime::node_handle reference_stage;
+        runtime::node_handle view;
+        runtime::node_handle reference_view;
         std::shared_ptr<rendering_engine::render_texture> target;
         std::shared_ptr<rendering_engine::render_texture> reference_target;
         // Why the preview cannot show the graph, or empty.
@@ -760,8 +765,8 @@ namespace editor
         std::string path;
         // Whether a world was chosen in the panel, which keeps it even when another starts streaming.
         bool chosen{false};
-        // The world file the map was read from, so it is read again only when another is chosen.
-        std::optional<std::string> loaded_path;
+        // The world file the map was read from, read again when it changes on disk; none for the world streaming.
+        world_file file;
         world_map map;
         map_view view;
         // Set when the view is to fit the whole map at the next frame.
@@ -771,6 +776,27 @@ namespace editor
         std::optional<std::size_t> selected;
         // Why no map is shown.
         std::string message;
+        // The data layers of each world file shown since the scenes were opened, by its path: as edited, for the next
+        // save, and which are hidden.
+        std::map<std::string, std::shared_ptr<world_layers>> layers;
+        // The name of the layer to add.
+        std::array<char, 128> new_layer{};
+        // The layer whose removal waits for a yes, since objects are in it.
+        std::uint64_t removing{0};
+        // Why the last edit of the layers was not made.
+        std::string layers_message;
+        // Why the last save did not save, or partition, all it was to.
+        std::vector<std::string> save_problems;
+    };
+
+    /** @brief The preview of a cell's HLOD, and the node that draws it. */
+    struct hlod_view_state
+    {
+        hlod_preview preview;
+        // In the editor's scene; none until an HLOD is shown.
+        runtime::node_handle drawn;
+        // How many were drawn so far, which names each one's mesh and textures apart.
+        std::uint64_t drawn_count{0};
     };
 
     /** @brief The Derived Data panel: the counts its Reset read, the local store's size and when it was measured. */
@@ -1161,8 +1187,21 @@ namespace editor
 
         // The File menu's items: new, save, save as, split or join, quit.
         void draw_file_menu_items();
-        // Saves every project scene and marks the history saved.
+        // Saves every project scene and the edited data layers of the worlds, and marks the history saved.
         void save_document();
+        // Why @p scene is not to be saved now, as one file per object with @p split: a world whose objects it holds
+        // could not be partitioned with its data layers as edited. Nothing when it can be.
+        std::vector<std::string> scene_save_problems(runtime::scene& scene, bool split) const;
+        // Saves the edited data layers of the worlds, or with @p objects only of those whose objects it holds, but not
+        // of those whose objects scene is in @p held; then partitions the worlds whose objects scene is among
+        // @p saved. Returns why each that failed did.
+        std::vector<std::string> save_worlds(const std::vector<std::filesystem::path>& saved,
+                                             const runtime::scene* objects = nullptr,
+                                             const std::vector<const runtime::scene*>& held = {});
+        // True when no world has edited data layers left to save.
+        bool layers_saved() const;
+        // Shows @p problems, why the last save did not save all it was to, over the World panel, opened for them.
+        void report_save_problems(std::vector<std::string> problems);
         // Saves the active scene in the form @p layout, which its later
         // saves keep: File > Split scene into object files, and back.
         void convert_active_scene(runtime::scene_layout layout);
@@ -1656,7 +1695,9 @@ namespace editor
                                 const runtime::field_value& before,
                                 const runtime::field_value& after);
         // Records the edits in progress as commands once no widget or gizmo
-        // is active; with @p force, at once.
+        // is active; with @p force, at once, as before anything acts on the
+        // scenes or saves them: the nodes hidden in the viewport get their
+        // own active flags back then, until the frame ends.
         void commit_edits(bool force);
         // Executes @p edit through the history, after the edits in progress.
         void execute(std::unique_ptr<command> edit);
@@ -1724,12 +1765,45 @@ namespace editor
 
         // derived_data_panel.cpp
         void draw_derived_data_window();
-
-        // world_panel.cpp
-        void draw_world_window();
         // With ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL set: shows the panel, then logs what it shows and fails the
         // run when there is no cache or the project's loads made no lookup.
         void rehearse_derived_data();
+
+        // world_panel.cpp
+        void draw_world_window();
+        // The data layers of the world shown, @p streamed when that is the one streaming: their list, with its edits
+        // in the standalone editor while nothing plays.
+        void draw_world_layers(const assets::world_layout* streamed);
+        // The table of @p layers, whose objects are in the open scene @p objects, or null. Returns the edit made.
+        std::unique_ptr<command> draw_layer_table(const std::shared_ptr<world_layers>& layers, runtime::scene* objects);
+        // What is said and offered under the table: the selection, the layers objects name that the world has not, a
+        // new one. Returns the edit made.
+        std::unique_ptr<command> draw_layer_notes(const std::shared_ptr<world_layers>& layers, runtime::scene* objects);
+        // Asks before a layer with objects in it is removed. Returns the edit made.
+        std::unique_ptr<command> draw_layer_removal(const std::shared_ptr<world_layers>& layers,
+                                                    runtime::scene* objects);
+        // The open scene holding the objects of the world of @p layers; null for none.
+        runtime::scene* objects_scene_of(const world_layers& layers) const;
+        // Hides the objects of the data layers hidden and those an HLOD is shown for, and no others: the last thing a
+        // frame does to the scenes. What reads or edits them goes through commit_edits(true), which shows them first.
+        void update_hidden_nodes();
+
+        // hlod_preview_panel.cpp
+        // The preview of a cell's HLOD in the World panel: the one shown or building, and what is offered for the
+        // cell selected on the map.
+        void draw_hlod_preview();
+        void draw_hlod_offer(const map_cell& cell);
+        // Has a job build the HLOD of @p cell from the open scene of its objects.
+        void build_hlod_preview(const map_cell& cell);
+        // Shows an HLOD once built and drops one whose cell has changed; before update_hidden_nodes.
+        void update_hlod_preview();
+        void draw_hlod(assets::cell_hlod hlod);
+        // Destroys the node that draws the HLOD.
+        void release_hlod();
+        // The world file shown as it is edited, without its cells.
+        assets::world_layout world_as_edited() const;
+        // The open scene of the file @p path of the content; null for none.
+        runtime::scene* open_scene_of(const std::string& path) const;
 
         // settings_panel.cpp
         void draw_settings_window();
@@ -1829,6 +1903,8 @@ namespace editor
         console_state m_console;
         derived_data_state m_derived_data;
         world_panel_state m_world;
+        hidden_nodes m_hidden_nodes;
+        hlod_view_state m_hlod;
         state_tree_panel_state m_state_tree;
         inspector_state m_inspector;
         profiler_state m_profiler;

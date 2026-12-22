@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <imgui.h>
 
@@ -66,6 +68,11 @@ namespace editor
         if (ImGui::IsItemClicked())
         {
             m_selection = node.handle();
+        }
+        if (inactive && m_hidden_nodes.hides(node) && ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip(
+                "Hidden from the World panel, with a data layer or for a cell's HLOD;\nsaved and played as enabled");
         }
         if (can_edit_structure())
         {
@@ -179,9 +186,21 @@ namespace editor
         if (ImGui::SmallButton("Save"))
         {
             end_sequence_preview();
-            if (runtime::save_scene(scene, path))
+            commit_edits(true);
+            // Its objects name the data layers of its world as they are called now, so both are saved or neither.
+            std::vector<std::string> problems =
+                playing() ? std::vector<std::string>{} : scene_save_problems(scene, scene.source_split());
+            if (problems.empty() && runtime::save_scene(scene, path))
             {
                 LOG_INF("editor: saved scene '%.*s' to %s", static_cast<int>(name.size()), name.data(), label.c_str());
+                if (!playing())
+                {
+                    problems = save_worlds({}, &scene);
+                }
+            }
+            if (!playing())
+            {
+                report_save_problems(std::move(problems));
             }
         }
         if (ImGui::IsItemHovered())
