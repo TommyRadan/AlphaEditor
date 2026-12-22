@@ -225,6 +225,7 @@ namespace editor
         }
         // The history named nodes of the scenes just unloaded, and edited the data layers of the worlds they are of.
         m_hidden_nodes = hidden_nodes{};
+        m_hlod.preview.turn_off();
         m_world.layers.clear();
         m_world.layers_message.clear();
         m_world.save_problems.clear();

@@ -543,7 +543,7 @@ namespace editor
                 if (hidden)
                 {
                     ImGui::SameLine();
-                    ImGui::TextDisabled("(hidden with a data layer)");
+                    ImGui::TextDisabled("(hidden from the World panel)");
                 }
 
                 // The prefab instance this node belongs to, with its Apply and Revert.

@@ -71,7 +71,8 @@ namespace editor
         }
         if (inactive && m_hidden_nodes.hides(node) && ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("Hidden with a data layer (see the World panel); saved and played as enabled");
+            ImGui::SetTooltip(
+                "Hidden from the World panel, with a data layer or for a cell's HLOD;\nsaved and played as enabled");
         }
         if (can_edit_structure())
         {

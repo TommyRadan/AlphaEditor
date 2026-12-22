@@ -201,6 +201,9 @@ namespace editor
                     hidden.insert(hidden.end(), found.begin(), found.end());
                 }
             }
+            // One in a hidden layer too is hidden until both let it go.
+            const std::vector<runtime::node*> stood_in_for = m_hlod.preview.objects_to_hide();
+            hidden.insert(hidden.end(), stood_in_for.begin(), stood_in_for.end());
             // A node the sequence preview poses has the flag the sequence gives it.
             std::erase_if(hidden,
                           [this](const runtime::node* node)
@@ -608,6 +611,10 @@ namespace editor
             {
                 if (ImGui::Selectable(path.c_str(), state.path == path))
                 {
+                    if (path != m_hlod.preview.world())
+                    {
+                        m_hlod.preview.turn_off();
+                    }
                     state.path = path;
                     state.file = world_file{};
                     state.chosen = true;
@@ -696,6 +703,7 @@ namespace editor
         }
         ImGui::SameLine();
         ImGui::TextDisabled("%zu cells", state.map.cells().size());
+        draw_hlod_preview();
 
         // The canvas: the rest of the window but a line for the cell under the pointer or selected.
         const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -760,13 +768,20 @@ namespace editor
                 const auto [a, b] = corners(cell);
                 draw->AddRectFilled(a, b, cell_colour(cell.state));
             });
+        // Whether @p cell is drawn by its HLOD, by the streamer or as the preview.
+        const auto drawn_by_hlod = [&](const map_cell& cell)
+        {
+            const hlod_preview& preview = m_hlod.preview;
+            return cell.hlod_shown || (!playing() && preview.state() == hlod_preview::stage::shown &&
+                                       preview.world() == state.path && preview.cell() == cell.name);
+        };
         // The outlines over every fill, so a finer cell hides none, then the selection's and the pointer's over those.
         each_shown(
             [&](std::size_t, const map_cell& cell)
             {
                 const auto [a, b] = corners(cell);
-                draw->AddRect(
-                    a, b, cell.hlod_shown ? hlod_colour : outline_colour, 0.0f, 0, cell.hlod_shown ? 2.0f : 1.0f);
+                const bool hlod = drawn_by_hlod(cell);
+                draw->AddRect(a, b, hlod ? hlod_colour : outline_colour, 0.0f, 0, hlod ? 2.0f : 1.0f);
             });
         for (const std::optional<std::size_t>& marked : {state.selected, hovered_cell})
         {
@@ -841,7 +856,7 @@ namespace editor
                         cell.name.c_str(),
                         state.map.grids()[cell.grid].name.c_str(),
                         to_string(cell.state),
-                        cell.hlod_shown ? ", HLOD shown" : "");
+                        drawn_by_hlod(cell) ? ", HLOD shown" : "");
         }
         else
         {

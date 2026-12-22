@@ -49,6 +49,7 @@
 #include <editor/derived_data_stats.hpp>
 #include <editor/editor_camera.hpp>
 #include <editor/hidden_nodes.hpp>
+#include <editor/hlod_preview.hpp>
 #include <editor/lighting_bake_settings.hpp>
 #include <editor/material_graph_document.hpp>
 #include <editor/particle_effect_document.hpp>
@@ -786,6 +787,16 @@ namespace editor
         std::string layers_message;
         // Why the last save did not save, or partition, all it was to.
         std::vector<std::string> save_problems;
+    };
+
+    /** @brief The preview of a cell's HLOD, and the node that draws it. */
+    struct hlod_view_state
+    {
+        hlod_preview preview;
+        // In the editor's scene; none until an HLOD is shown.
+        runtime::node_handle drawn;
+        // How many were drawn so far, which names each one's mesh and textures apart.
+        std::uint64_t drawn_count{0};
     };
 
     /** @brief The Derived Data panel: the counts its Reset read, the local store's size and when it was measured. */
@@ -1773,9 +1784,26 @@ namespace editor
                                                     runtime::scene* objects);
         // The open scene holding the objects of the world of @p layers; null for none.
         runtime::scene* objects_scene_of(const world_layers& layers) const;
-        // Hides the objects of the data layers hidden, and no others: the last thing a frame does to the scenes. What
-        // reads or edits them goes through commit_edits(true), which shows them first.
+        // Hides the objects of the data layers hidden and those an HLOD is shown for, and no others: the last thing a
+        // frame does to the scenes. What reads or edits them goes through commit_edits(true), which shows them first.
         void update_hidden_nodes();
+
+        // hlod_preview_panel.cpp
+        // The preview of a cell's HLOD in the World panel: the one shown or building, and what is offered for the
+        // cell selected on the map.
+        void draw_hlod_preview();
+        void draw_hlod_offer(const map_cell& cell);
+        // Has a job build the HLOD of @p cell from the open scene of its objects.
+        void build_hlod_preview(const map_cell& cell);
+        // Shows an HLOD once built and drops one whose cell has changed; before update_hidden_nodes.
+        void update_hlod_preview();
+        void draw_hlod(assets::cell_hlod hlod);
+        // Destroys the node that draws the HLOD.
+        void release_hlod();
+        // The world file shown as it is edited, without its cells.
+        assets::world_layout world_as_edited() const;
+        // The open scene of the file @p path of the content; null for none.
+        runtime::scene* open_scene_of(const std::string& path) const;
 
         // settings_panel.cpp
         void draw_settings_window();
@@ -1876,6 +1904,7 @@ namespace editor
         derived_data_state m_derived_data;
         world_panel_state m_world;
         hidden_nodes m_hidden_nodes;
+        hlod_view_state m_hlod;
         state_tree_panel_state m_state_tree;
         inspector_state m_inspector;
         profiler_state m_profiler;

@@ -55,6 +55,7 @@ target_sources(alpha_editor PRIVATE
     hidden_nodes.hpp
     hlod_preview.cpp
     hlod_preview.hpp
+    hlod_preview_panel.cpp
     hierarchy_panel.cpp
     import_settings.cpp
     import_settings.hpp
