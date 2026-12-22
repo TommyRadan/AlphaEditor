@@ -359,25 +359,33 @@ jobs:
   # overlay runs the default project; then the editor opens every other
   # project under samples/projects/ with validation and in play mode.
   #
-  # The unit tests run first, in the same build, so the sanitizer entry
-  # runs them under the sanitizers too. Its leak check reads
+  # The time grows with the number of projects, so each build runs them in
+  # shards, a job each, that AlphaSamples' scripts/shard_projects.sh deals
+  # them out to, as its own smoke job does. The first shard of a build also
+  # makes every run that is not one of those.
+  #
+  # The unit tests run first, in the same build, so the sanitizer entries
+  # run them under the sanitizers too. Their leak check reads
   # .github/lsan-suppressions.txt, the engine's, which covers the state
   # libX11 keeps in its own globals.
   # ---------------------------------------------------------------------------
   smoke:
-    name: smoke (linux vulkan ${{ matrix.name }})
+    name: smoke (linux vulkan ${{ matrix.name }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: plain
-            cmake_args: ""
+          - {name: plain, shard: 1, shards: 2, cmake_args: ""}
+          - {name: plain, shard: 2, shards: 2, cmake_args: ""}
           # One link at a time: the runner is lost while the three sanitized
           # executables link side by side.
-          - name: asan+ubsan
-            cmake_args: -DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link
+          - {name: asan+ubsan, shard: 1, shards: 4, cmake_args: "-DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link"}
+          - {name: asan+ubsan, shard: 2, shards: 4, cmake_args: "-DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link"}
+          - {name: asan+ubsan, shard: 3, shards: 4, cmake_args: "-DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link"}
+          - {name: asan+ubsan, shard: 4, shards: 4, cmake_args: "-DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link"}
     env:
+      SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
       ALPHAENGINE_GRAPHICS_BACKEND: vulkan
@@ -417,6 +425,8 @@ jobs:
           key: fetchcontent-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'alpha/CMakeLists.txt') }}
           restore-keys: fetchcontent-${{ runner.os }}-
 
+      # Keyed on the build, which its shards share: the sanitizers change
+      # every object file.
       - name: Cache ccache
         uses: actions/cache@v4
         with:
@@ -441,11 +451,13 @@ jobs:
         run: cmake --build build --target AlphaEditor AlphaOverlay alpha_editor_tests
 
       - name: Unit tests
+        if: matrix.shard == 1
         run: ./Binaries/alpha_editor_tests
 
       # A small window keeps lavapipe's software rasterizer inside the
       # timeouts below.
       - name: Smoke run (editor, validation)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -454,6 +466,7 @@ jobs:
             2>&1 | tee smoke-editor-validation.log
 
       - name: Smoke run (editor, synchronization validation)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -465,6 +478,7 @@ jobs:
       # fixed frames, twice over, on the default project (played in place)
       # and on crate (a scene file, played as a copy).
       - name: Smoke run (editor, play mode)
+        if: matrix.shard == 1
         timeout-minutes: 8
         env:
           ALPHAENGINE_EDITOR_PLAY_REHEARSAL: "1"
@@ -481,6 +495,7 @@ jobs:
       # derived data cache's lookups and its local store's size, failing
       # the run when the project's loads made no lookup.
       - name: Smoke run (editor, derived data)
+        if: matrix.shard == 1
         timeout-minutes: 8
         env:
           ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL: "1"
@@ -503,6 +518,7 @@ jobs:
       # file back; then keys an animation of the card, previews it at a
       # time and undoes it.
       - name: Smoke run (editor, ui styles)
+        if: matrix.shard == 1
         timeout-minutes: 8
         env:
           ALPHAENGINE_EDITOR_UI_STYLE_REHEARSAL: "1"
@@ -521,6 +537,7 @@ jobs:
       # off-screen, shows the textures', places the crate model in the
       # scene and undoes it, with synchronization validation.
       - name: Smoke run (editor, assets)
+        if: matrix.shard == 1
         timeout-minutes: 8
         env:
           ALPHAENGINE_EDITOR_ASSET_REHEARSAL: "1"
@@ -536,6 +553,7 @@ jobs:
       # again in place each time), compares the two pictures and saves the
       # graph, which the engine loads, with synchronization validation.
       - name: Smoke run (editor, material graph)
+        if: matrix.shard == 1
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -553,6 +571,7 @@ jobs:
       # logs the nodes it runs, with synchronization validation; the door's
       # graph has to reach its open door.
       - name: Smoke run (editor, visual script)
+        if: matrix.shard == 1
         timeout-minutes: 10
         env:
           ALPHAENGINE_EDITOR_VISUAL_SCRIPT_REHEARSAL: door
@@ -567,6 +586,7 @@ jobs:
       # scrubs it in edit mode, saves it, gives it to the scene's sequence player and plays the game, which has to
       # play it to its end with its camera cut and its event.
       - name: Smoke run (editor, sequencer)
+        if: matrix.shard == 1
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -582,6 +602,7 @@ jobs:
       # project, undoes and redoes each edit, saves it, gives it to a node of its own and plays the game, and the
       # panel has to show the active state change through each of its states.
       - name: Smoke run (editor, state tree)
+        if: matrix.shard == 1
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -597,6 +618,7 @@ jobs:
       # project, undoes and redoes each edit, saves it and checks it reads back unchanged, then auditions it, moves
       # a blend parameter while it plays and stops it.
       - name: Smoke run (editor, sound)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -611,6 +633,7 @@ jobs:
       # The Rig Graph panel: the editor opens AlphaSamples' pointer rig, edits a node, undoes and redoes it, saves
       # it and checks it reopens unchanged, then plays the rig_graphs project and previews the rig on the robot.
       - name: Smoke run (editor, rig graph)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -628,6 +651,7 @@ jobs:
       # that it reads back unchanged, compiles and is the content's click, then auditions it, moves its pitch and
       # fires its click while it plays and stops it.
       - name: Smoke run (editor, audio graph)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -644,6 +668,7 @@ jobs:
       # spark burst and the snow that collides with the distance field) from an empty one through the panel's
       # edits, saves it, checks that it reads back as the content's and plays it in the preview.
       - name: Smoke run (editor, particle effects)
+        if: matrix.shard == 1
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -663,6 +688,7 @@ jobs:
       # far wall and the sphere, lit by the bake alone, are brighter in the
       # frame after the bake than in the room's unbaked frame.
       - name: Smoke run (editor, lighting)
+        if: matrix.shard == 1
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -680,6 +706,7 @@ jobs:
 
       # The game with the editor's debug overlay drawn over it.
       - name: Smoke run (overlay)
+        if: matrix.shard == 1
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -687,22 +714,25 @@ jobs:
             --width 640 --height 360 --frames 120 --fail-on-error \
             2>&1 | tee smoke-overlay.log
 
-      - name: Smoke run (editor, every project)
-        timeout-minutes: 40
+      # The 105 projects, two runs each, take about 45 minutes on a hosted
+      # runner and 120 under the sanitizers: 20 to 30 a shard. The limit
+      # leaves room for a slow runner and for projects still to come.
+      - name: Smoke run (editor, the shard's projects)
+        timeout-minutes: 60
         run: |
           set -euo pipefail
-          for project in samples/projects/*/; do
-            name=$(basename "${project}")
+          projects=$(samples/scripts/shard_projects.sh "${SHARD}")
+          for name in ${projects}; do
             if [ "${name}" = showcase ]; then
               continue
             fi
             echo "::group::${name}"
-            xvfb-run -a ./Binaries/AlphaEditor --project "${project}" \
+            xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/${name}" \
               --width 640 --height 360 --frames 120 --fail-on-error \
               2>&1 | tee "smoke-editor-project-${name}.log"
             echo "::endgroup::"
             echo "::group::${name} (play mode)"
-            ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1 xvfb-run -a ./Binaries/AlphaEditor --project "${project}" \
+            ALPHAENGINE_EDITOR_PLAY_REHEARSAL=1 xvfb-run -a ./Binaries/AlphaEditor --project "samples/projects/${name}" \
               --width 640 --height 360 --frames 120 --fail-on-error \
               2>&1 | tee "smoke-editor-project-${name}-play.log"
             echo "::endgroup::"
@@ -712,7 +742,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-logs-${{ matrix.name }}
+          name: smoke-logs-${{ matrix.name }}-${{ matrix.shard }}
           path: smoke-*.log
           if-no-files-found: ignore
           retention-days: 14
