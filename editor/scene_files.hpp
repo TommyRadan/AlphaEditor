@@ -74,16 +74,25 @@ namespace editor
     bool save_scene_as(runtime::scene& scene, const std::filesystem::path& path);
 
     /**
+     * @brief @p path as the content under @p content_root names it: from the
+     *        root, with forward slashes. A relative path is taken to be one
+     *        already; empty for an absolute one outside the root.
+     */
+    std::string content_name_of(const std::filesystem::path& content_root, const std::filesystem::path& path);
+
+    /**
      * @brief Partitions every world of @p database's content edited as one
      *        whose objects scene is among @p saved (paths as the content
      *        names them, or absolute paths under its root), writing its
      *        cells and the world file again
      *        (assets/world_partition.hpp), so the world streams what was
      *        just saved; returns the worlds partitioned, by path. A world
-     *        that cannot be partitioned is logged and left as it was.
+     *        that cannot be partitioned is logged and left as it was, and
+     *        those in @p done, by path, are left out.
      */
     std::vector<std::string> partition_worlds_of(const assets::asset_database& database,
-                                                 const std::vector<std::filesystem::path>& saved);
+                                                 const std::vector<std::filesystem::path>& saved,
+                                                 const std::vector<std::string>& done = {});
 
     /**
      * @brief Saves @p scene to the file it saves to (as
