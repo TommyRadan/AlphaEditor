@@ -9,7 +9,8 @@
 # files, the asset files, the asset catalog, the import settings, the play
 # session, the prefab edits, the UI designer's document, the behaviour tree
 # view, the viewport mapping, the terrain editing, the material preview's
-# stage, the build plan and the process runner beneath the Build window)
+# stage, the nodes hidden from the viewport, the build plan and the
+# process runner beneath the Build window)
 # compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
@@ -47,6 +48,8 @@ target_sources(alpha_editor PRIVATE
     fps_overlay.cpp
     gizmo.cpp
     helpers_panel.cpp
+    hidden_nodes.cpp
+    hidden_nodes.hpp
     hierarchy_panel.cpp
     import_settings.cpp
     import_settings.hpp
