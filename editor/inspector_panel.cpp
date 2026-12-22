@@ -534,10 +534,16 @@ namespace editor
                     }
                 }
 
-                bool active = node.is_active();
+                bool active = m_hidden_nodes.own_active(node);
+                const bool hidden = m_hidden_nodes.hides(node);
                 if (ImGui::Checkbox("Active", &active))
                 {
                     execute(make_active_command(node, active));
+                }
+                if (hidden)
+                {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(hidden with a data layer)");
                 }
 
                 // The prefab instance this node belongs to, with its Apply and Revert.

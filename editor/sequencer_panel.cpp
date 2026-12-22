@@ -297,6 +297,7 @@ namespace editor
                 {
                     continue;
                 }
+                m_hidden_nodes.lift(*target);
                 state.saved.push_back({target->handle(), pose_of(*target), target->is_active()});
             }
             state.camera = runtime::pose_sequence(*anchor, *state.parsed, state.time);
@@ -356,6 +357,7 @@ namespace editor
                          state.saved.end(),
                          [node](const sequencer_state::saved_pose& saved) { return saved.node.get() == node; }))
         {
+            m_hidden_nodes.lift(*node);
             state.saved.push_back({node->handle(), before, node->is_active()});
         }
         state.message =
