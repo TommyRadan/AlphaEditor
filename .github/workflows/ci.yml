@@ -373,8 +373,10 @@ jobs:
         include:
           - name: plain
             cmake_args: ""
+          # One link at a time: the runner is lost while the three sanitized
+          # executables link side by side.
           - name: asan+ubsan
-            cmake_args: -DALPHAENGINE_SANITIZE=address,undefined
+            cmake_args: -DALPHAENGINE_SANITIZE=address,undefined -DCMAKE_JOB_POOLS=link=1 -DCMAKE_JOB_POOL_LINK=link
     env:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
       VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
