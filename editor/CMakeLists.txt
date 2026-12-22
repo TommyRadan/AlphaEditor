@@ -8,8 +8,8 @@
 # camera's controller, the undo history, the scene commands, the scene
 # files, the asset files, the asset catalog, the import settings, the play
 # session, the prefab edits, the UI designer's document, the behaviour tree
-# view, the viewport mapping, the terrain editing, the build plan and the
-# process runner beneath the Build window)
+# view, the viewport mapping, the terrain editing, the material preview's
+# stage, the build plan and the process runner beneath the Build window)
 # compiles in every configuration, and the unit tests build on it.
 target_sources(alpha_editor PRIVATE
     asset_browser_panel.cpp
@@ -57,6 +57,8 @@ target_sources(alpha_editor PRIVATE
     material_graph_document.cpp
     material_graph_document.hpp
     material_graph_panel.cpp
+    material_preview_stage.cpp
+    material_preview_stage.hpp
     memory_panel.cpp
     play.cpp
     prefab_edits.cpp
