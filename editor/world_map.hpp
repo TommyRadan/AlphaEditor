@@ -6,23 +6,26 @@
  * @brief The World panel's model: a streamed world (@c assets::world_layout)
  *        seen from above, its grids and cells on the ground plane, each cell
  *        with the state the world's streamer gives it, the streaming sources
- *        with their reach, and the view the panel draws it through.
+ *        with their reach, the world file it is read from and the view the
+ *        panel draws it through.
  *
  * The engine's up axis is +Z, so the map is the X-Y plane, a cell the
- * square its box covers there. Picking takes the cell under a point of the
- * finest grid that has one (the smallest cells, drawn over the coarser
- * ones), or of one grid when asked. Device-free and ImGui-free, so the unit
- * tests check it with no engine; the World panel (@c world_panel.cpp) draws
- * it.
+ * square its box covers there. Cells are ranked by their grid's cell size,
+ * the finest first: the panel draws finer cells over the coarser ones, and
+ * picking takes the finest cell under a point, or the one of one grid when
+ * asked. Device-free and ImGui-free, so the unit tests check it with no
+ * engine; the World panel (@c world_panel.cpp) draws it.
  */
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <assets/world_layout.hpp>
@@ -110,6 +113,22 @@ namespace editor
             return m_cells;
         }
 
+        /**
+         * @brief The cells' indices, the finest first: by their grid's cell
+         *        size, or by their own extent on a grid that gives none, and
+         *        among equal ones by their extent, then in the world's
+         *        order. @ref pick takes the first under a point, so the
+         *        panel draws them last to first.
+         *
+         * A cell's box covers its objects, so one of a fine grid holding a
+         * long object can be larger than a coarser grid's cell; its grid
+         * still ranks it.
+         */
+        const std::vector<std::size_t>& finest_first() const noexcept
+        {
+            return m_finest_first;
+        }
+
         /** @brief Whether the map holds no cell. */
         bool empty() const noexcept
         {
@@ -148,11 +167,14 @@ namespace editor
 
         /**
          * @brief The index of the cell under @p point: on @p grid when it is
-         *        given, else on the finest grid with a cell there (the one of
-         *        the smallest cells, the first of equal ones);
-         *        @c std::nullopt when no cell covers it.
+         *        given, else on the finest grid with a cell there (the first
+         *        of @ref finest_first); @c std::nullopt when no cell covers
+         *        it.
          */
         std::optional<std::size_t> pick(map_point point, std::optional<std::size_t> grid = std::nullopt) const;
+
+        /** @brief The index of the cell named @p name; @c std::nullopt for none. */
+        std::optional<std::size_t> find_cell(std::string_view name) const;
 
         /** @brief How far around @p source cells of @p grid load: the grid's range, else the source's radius. */
         double loading_reach(const map_source& source, std::size_t grid) const;
@@ -167,8 +189,51 @@ namespace editor
     private:
         std::vector<map_grid> m_grids;
         std::vector<map_cell> m_cells;
+        std::vector<std::size_t> m_finest_first;
         map_point m_min;
         map_point m_max;
+    };
+
+    /**
+     * @brief The active camera at @p position as a source of a world that
+     *        streams as @p settings say; @c std::nullopt for a world that
+     *        does not stream around the camera (no @c camera_radius).
+     */
+    std::optional<map_source> camera_source(const assets::world_streaming_settings& settings, map_point position);
+
+    /**
+     * @brief A world file of the content, read through the VFS, and read
+     *        again once it changes on disk: a save that partitions the world
+     *        (@c editor::partition_worlds_of) writes it with other cells.
+     */
+    class world_file
+    {
+    public:
+        /**
+         * @brief Reads the world file @p path when it is not the one read
+         *        last, or was written, made or removed since; returns
+         *        whether it did.
+         */
+        bool refresh(const std::string& path);
+
+        /** @brief The world last read; empty before one is, and when the file could not be read or parsed. */
+        const std::optional<assets::world_layout>& layout() const noexcept
+        {
+            return m_layout;
+        }
+
+        /** @brief Why there is no @ref layout, the file named; empty when there is one. */
+        const std::string& problem() const noexcept
+        {
+            return m_problem;
+        }
+
+    private:
+        // The file last read, none before the first, and when it was last written as it was read.
+        std::optional<std::string> m_path;
+        std::optional<std::filesystem::file_time_type> m_written;
+        std::optional<assets::world_layout> m_layout;
+        std::string m_problem;
     };
 
     /** @brief The state @p status puts a cell in on the map. */

@@ -760,8 +760,8 @@ namespace editor
         std::string path;
         // Whether a world was chosen in the panel, which keeps it even when another starts streaming.
         bool chosen{false};
-        // The world file the map was read from, so it is read again only when another is chosen.
-        std::optional<std::string> loaded_path;
+        // The world file the map was read from, read again when it changes on disk; none for the world streaming.
+        world_file file;
         world_map map;
         map_view view;
         // Set when the view is to fit the whole map at the next frame.
@@ -1724,12 +1724,12 @@ namespace editor
 
         // derived_data_panel.cpp
         void draw_derived_data_window();
-
-        // world_panel.cpp
-        void draw_world_window();
         // With ALPHAENGINE_EDITOR_DERIVED_DATA_REHEARSAL set: shows the panel, then logs what it shows and fails the
         // run when there is no cache or the project's loads made no lookup.
         void rehearse_derived_data();
+
+        // world_panel.cpp
+        void draw_world_window();
 
         // settings_panel.cpp
         void draw_settings_window();
